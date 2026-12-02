@@ -670,7 +670,7 @@ type RunNodeStatus = "queued" | "running" | "done" | "error" | "skipped";
 
 const NODE_PURPOSE_DOCS: Record<string, string> = {
   structure: "Imports a starting structure: inorganic (upload or the Library = presets + crystals) or organic (SMILES, file, or molecule library).",
-  nucleic: "Builds a DNA or RNA helix from a sequence (single strand or duplex, A/B/RNA form, optional periodic infinite helix).",
+  nucleic: "Builds a DNA or RNA helix from a sequence (single strand or duplex, A/B/RNA form, optional periodic infinite helix). Self-parametrizes with OL24 for GROMACS — dry, solvated, or merged with a MINFF/CLAYFF mineral into one topology.",
   preset: "Imports a preset structure file.",
   upload: "Imports an uploaded structure file.",
   merge: "Merges two structures while applying a distance filter.",
