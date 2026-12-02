@@ -778,4 +778,33 @@ describe('graphExecution — organic lazy parametrization', () => {
     const code = generatePythonCode(nodes, [], 'minimal');
     expect(code).toContain("ap.build_nucleic('GCGAUUC', kind='rna'");
   });
+
+  it('exporting a standalone DNA system emits the OL24 write_nucleic_gmx path + bundles the ff', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'exp', type: 'export', position: { x: 200, y: 0 }, data: { outputName: 'dna_sys', structureFormat: 'pdb', topologyFormat: 'itp' } },
+    ];
+    const code = generatePythonCode(nodes, [{ id: 'e', source: 'dna', target: 'exp', targetHandle: 'in' }], 'minimal');
+    expect(code).toContain("_nuc_atoms = [a for a in");
+    expect(code).toContain("ap.write_nucleic_gmx(");
+    expect(code).toContain("amber14sb_OL24.ff");
+    // no upstream Solvent node -> water=None (no broken water #include)
+    expect(code).toContain("periodic=None, water=None)");
+    // mixed DNA+mineral is guarded as not-yet-supported
+    expect(code).toContain("not available yet");
+  });
+
+  it('a Solvent node upstream of a DNA export maps to an OL24-supported water #include', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'sol', type: 'solvent', position: { x: 100, y: 0 }, data: { waterModel: 'tip3p' } },
+      { id: 'exp', type: 'export', position: { x: 200, y: 0 }, data: { outputName: 'dna_sys', structureFormat: 'gro', topologyFormat: 'itp' } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e1', source: 'dna', target: 'sol', targetHandle: 'in' },
+      { id: 'e2', source: 'sol', target: 'exp', targetHandle: 'in' },
+    ];
+    const code = generatePythonCode(nodes, edges, 'minimal');
+    expect(code).toContain("water='tip3p')");
+  });
 });

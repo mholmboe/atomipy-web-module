@@ -3934,37 +3934,55 @@ export function generatePythonCode(
         }
 
         if (topFmt === "itp") {
-          // GROMACS: a full, self-contained .top via the proven write_merged_top
-          // (mineral inline + #include water/ions + #include organic_GMX.itp when
-          // present), PLUS a modular .itp for the inorganic part. The mineral itp
-          // is built from mineral atoms ONLY (water/ions handled via includes) —
-          // mirrors the Simulate reconstruct path.
+          // GROMACS topology. Two families:
+          //  - DNA/RNA (AMBER OL24) via write_nucleic_gmx — self-contained .top +
+          //    per-chain .itp, with the OL24 .ff copied next to the output so the
+          //    downloaded bundle resolves its #includes offline.
+          //  - mineral/organic (MINFF/CLAYFF/GAFF/Dummy) via the proven write_merged_top
+          //    (mineral inline + #include water/ions + organic .itp) + a modular inorganic .itp.
+          // A single system mixing DNA/RNA WITH mineral/other needs the merged-topology
+          // path (write_merged_top(nucleic=...)) — wired in a later phase; guarded here.
+          const OL24_WATERS = new Set(["spc", "spce", "tip3p", "tip4p", "tip4pew", "tip5p"]);
+          const nucWater = OL24_WATERS.has(waterLower) ? waterLower : "";
+          pythonCode += `_NUC_RES = {'DA','DT','DG','DC','DA5','DA3','DT5','DT3','DG5','DG3','DC5','DC3','A','U','G','C','RA','RU','RG','RC','A5','A3','U5','U3','G5','G3','C5','C3','RA5','RA3','RU5','RU3','RG5','RG3','RC5','RC3'}\n`;
           pythonCode += `_solvent_ion_res = {'SOL','WAT','HOH','TIP3','OPC','OPC3','SPC','SPCE','TIP4','TIP5','ION','NA','CL','K','LI','CS','RB','F','BR','I','CA','MG','ZN','NA+','CL-','K+','CA2+','MG2+','ZN2+'}\n`;
-          pythonCode += `_exp_dummy = bool([a for a in ${inAtoms} if a.get('_dummy_type')])\n`;
-          pythonCode += `_org_itps = []\n`;
-          pythonCode += `if hasattr(${inAtoms}, 'itp') and ${inAtoms}.itp is not None:\n`;
-          pythonCode += `    _exp_itp = ${inAtoms}.itp\n`;
-          pythonCode += `    for _k, _v in _exp_itp.items():\n`;
-          pythonCode += `        if _k.startswith('_source_itp') and _v:\n`;
-          pythonCode += `            _bn = str(_v).replace('\\\\', '/').split('/')[-1]\n`;
-          pythonCode += `            if _bn not in _org_itps: _org_itps.append(_bn)\n`;
-          pythonCode += `elif _exp_dummy:\n`;
-          pythonCode += `    _exp_itp = None\n`;
+          pythonCode += `_nuc_atoms = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _NUC_RES]\n`;
+          pythonCode += `_non_nuc = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() not in _NUC_RES and str(a.get('resname','')).upper() not in _solvent_ion_res]\n`;
+          pythonCode += `if _nuc_atoms and _non_nuc:\n`;
+          pythonCode += `    raise RuntimeError("Exporting DNA/RNA combined with mineral/other components in one GROMACS topology is not available yet (planned). Export the DNA/RNA on its own branch for now.")\n`;
+          pythonCode += `if _nuc_atoms:\n`;
+          pythonCode += `    # Standalone DNA/RNA (OL24). Bundle the force field next to the .top so the download is self-contained.\n`;
+          pythonCode += `    import os as _nos, shutil as _nsh\n`;
+          pythonCode += `    _ol24 = _nos.path.join(_nos.path.dirname(ap.__file__), 'ffparams', 'amber14sb_OL24.ff')\n`;
+          pythonCode += `    _nsh.copytree(_ol24, 'amber14sb_OL24.ff', dirs_exist_ok=True)\n`;
+          pythonCode += `    _nres = ap.write_nucleic_gmx(list(${inAtoms}), ${inBox}, '${outName}', ff='amber14sb_OL24.ff', periodic=None, water=${nucWater ? `'${nucWater}'` : "None"})\n`;
+          pythonCode += `    print("Export: OL24 DNA/RNA topology written (%s.top, %d chain .itp, amber14sb_OL24.ff bundled); net charge %+.1f%s." % ('${outName}', len(_nres['itp']), _nres['charge'], ' (periodic: set periodic-molecules=yes)' if _nres['periodic'] else ''))\n`;
           pythonCode += `else:\n`;
-          pythonCode += `    _mineral_atoms = [a for a in ${inAtoms} if str(a.get('resname','')).upper() not in _solvent_ion_res]\n`;
-          pythonCode += `    if _mineral_atoms:\n`;
-          pythonCode += `        _, _exp_itp, _ = ap.merge_top({'atoms': _mineral_atoms, 'itp': None, 'box': ${inBox}})\n`;
+          pythonCode += `    _exp_dummy = bool([a for a in ${inAtoms} if a.get('_dummy_type')])\n`;
+          pythonCode += `    _org_itps = []\n`;
+          pythonCode += `    if hasattr(${inAtoms}, 'itp') and ${inAtoms}.itp is not None:\n`;
+          pythonCode += `        _exp_itp = ${inAtoms}.itp\n`;
+          pythonCode += `        for _k, _v in _exp_itp.items():\n`;
+          pythonCode += `            if _k.startswith('_source_itp') and _v:\n`;
+          pythonCode += `                _bn = str(_v).replace('\\\\', '/').split('/')[-1]\n`;
+          pythonCode += `                if _bn not in _org_itps: _org_itps.append(_bn)\n`;
+          pythonCode += `    elif _exp_dummy:\n`;
+          pythonCode += `        _exp_itp = None\n`;
           pythonCode += `    else:\n`;
-          pythonCode += `        _exp_itp = {'_original_itps': [], 'atomtypes': {}, '_component_labels': ['Solvent/Ions']}\n`;
-          pythonCode += `if _exp_dummy:\n`;
-          pythonCode += `    # Frozen Dummy FF: self-contained bond-free .top (matches the Simulate path).\n`;
-          pythonCode += `    ap.write_dummy_system_top(list(${inAtoms}), ${inBox}, '${outName}.top', '${outName}.gro', water_model='${waterLower}', organic_itps=_org_itps or None)\n`;
-          pythonCode += `    print("Export: frozen Dummy-FF topology written (qualitative; EM/NVT only).")\n`;
-          pythonCode += `else:\n`;
-          pythonCode += `    ap.write_merged_top(list(${inAtoms}), _exp_itp, ${inBox}, '${outName}.top', '${outName}.gro', minff_variant='${exportFfVariant}', water_model='${waterLower}', ion_model='${ionCombine}', organic_itps=_org_itps or None, angle_ka=${exportAngleKaPy}, mol_counts_override=getattr(${inAtoms}, '_mol_counts_override', None))\n`;
-          pythonCode += `    _inorg = [a for a in list(${inAtoms}) if _classify(a) != 'organic']\n`;
-          pythonCode += `    if _inorg:\n`;
-          pythonCode += `        ap.write_itp(_inorg, ${inBox}, '${outName}.itp', explicit_angles=${exportExplicit}, KANGLE=${exportKangle}, max_angle=${exportMaxAngle})\n`;
+          pythonCode += `        _mineral_atoms = [a for a in ${inAtoms} if str(a.get('resname','')).upper() not in _solvent_ion_res]\n`;
+          pythonCode += `        if _mineral_atoms:\n`;
+          pythonCode += `            _, _exp_itp, _ = ap.merge_top({'atoms': _mineral_atoms, 'itp': None, 'box': ${inBox}})\n`;
+          pythonCode += `        else:\n`;
+          pythonCode += `            _exp_itp = {'_original_itps': [], 'atomtypes': {}, '_component_labels': ['Solvent/Ions']}\n`;
+          pythonCode += `    if _exp_dummy:\n`;
+          pythonCode += `        # Frozen Dummy FF: self-contained bond-free .top (matches the Simulate path).\n`;
+          pythonCode += `        ap.write_dummy_system_top(list(${inAtoms}), ${inBox}, '${outName}.top', '${outName}.gro', water_model='${waterLower}', organic_itps=_org_itps or None)\n`;
+          pythonCode += `        print("Export: frozen Dummy-FF topology written (qualitative; EM/NVT only).")\n`;
+          pythonCode += `    else:\n`;
+          pythonCode += `        ap.write_merged_top(list(${inAtoms}), _exp_itp, ${inBox}, '${outName}.top', '${outName}.gro', minff_variant='${exportFfVariant}', water_model='${waterLower}', ion_model='${ionCombine}', organic_itps=_org_itps or None, angle_ka=${exportAngleKaPy}, mol_counts_override=getattr(${inAtoms}, '_mol_counts_override', None))\n`;
+          pythonCode += `        _inorg = [a for a in list(${inAtoms}) if _classify(a) != 'organic']\n`;
+          pythonCode += `        if _inorg:\n`;
+          pythonCode += `            ap.write_itp(_inorg, ${inBox}, '${outName}.itp', explicit_angles=${exportExplicit}, KANGLE=${exportKangle}, max_angle=${exportMaxAngle})\n`;
         } else if (topFmt === "lmp") {
           // LAMMPS .data: inorganic-only (mineral + ions + water).
           pythonCode += `_inorg = [a for a in list(${inAtoms}) if _classify(a) != 'organic']\n`;
