@@ -2191,7 +2191,6 @@ export function generatePythonCode(
           pythonCode += `    # Solvated DNA/RNA: OL24 nucleic merged with min.ff water+ions in ONE .top (write_merged_top(nucleic=...)).\n`;
           pythonCode += `    from atomipy.nucleic_top import write_nucleic_merge_files as _wnmf\n`;
           pythonCode += `    from atomipy.merge_top import write_merged_top as _wmt\n`;
-          pythonCode += `    from collections import Counter as _Counter\n`;
           pythonCode += `    _sol_res = {'SOL','WAT','HOH','TIP3','OPC','OPC3','SPC','SPCE','TIP4','TIP5'}\n`;
           pythonCode += `    _dna_only = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _NUC_RES]\n`;
           pythonCode += `    _wat = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _sol_res]\n`;
@@ -2208,10 +2207,8 @@ export function generatePythonCode(
           pythonCode += `    _all = _dnar + _wat + _ion\n`;
           pythonCode += `    _box6 = ap.Box_dim2Cell(${inBox})\n`;
           pythonCode += `    if hasattr(_box6, '__len__') and len(_box6) == 3: _box6 = list(_box6) + [90.0, 90.0, 90.0]\n`;
-          pythonCode += `    _nsol = len({(a.get('molid'), a.get('resnr', a.get('resnum'))) for a in _wat})\n`;
-          pythonCode += `    _ionc = _Counter(str(a.get('resname')) for a in _ion)\n`;
-          pythonCode += `    _mco = [(_m, 1) for _m in _nuc['molnames']] + ([('SOL', _nsol)] if _nsol else []) + [(_k, _v) for _k, _v in _ionc.items()]\n`;
-          pythonCode += `    _wmt(_all, {}, _box6, _top_path, _gro_path, mineral_ff='minff', water_model='${waterModel.toLowerCase()}', ion_model='${waterModel.toUpperCase()}_${ionSet}', nucleic=_nuc, mol_counts_override=_mco)\n`;
+          pythonCode += `    # [ molecules ] is auto-derived from nucleic=_nuc (chain names) + the water/ion atoms, so no mol_counts_override is needed.\n`;
+          pythonCode += `    _wmt(_all, {}, _box6, _top_path, _gro_path, mineral_ff='minff', water_model='${waterModel.toLowerCase()}', ion_model='${waterModel.toUpperCase()}_HFE_LM', nucleic=_nuc)\n`;
           pythonCode += `    _gmx_defines = []  # merged .top self-defines the water/ion #defines\n`;
           pythonCode += `    print("[nucleic] GROMACS: solvated OL24 + min.ff topology (%d atoms = %d DNA/RNA + %d water + %d ions)." % (len(_all), len(_dnar), len(_wat), len(_ion)))\n`;
           pythonCode += `elif _dummy_frame:\n`;
@@ -4015,7 +4012,6 @@ export function generatePythonCode(
           pythonCode += `    # Solvated DNA/RNA: OL24 nucleic + min.ff water/ions in one .top; min.ff is bundled next to the .top for a self-contained download.\n`;
           pythonCode += `    from atomipy.nucleic_top import write_nucleic_merge_files as _wnmf\n`;
           pythonCode += `    from atomipy.merge_top import write_merged_top as _wmt\n`;
-          pythonCode += `    from collections import Counter as _Counter\n`;
           pythonCode += `    import atomipy.gromacs as _gmxexp\n`;
           pythonCode += `    _sol_res = {'SOL','WAT','HOH','TIP3','OPC','OPC3','SPC','SPCE','TIP4','TIP5'}\n`;
           pythonCode += `    _dna_only = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _NUC_RES]\n`;
@@ -4032,10 +4028,8 @@ export function generatePythonCode(
           pythonCode += `    _all = _dnar + _wat + _ion\n`;
           pythonCode += `    _box6 = ap.Box_dim2Cell(${inBox})\n`;
           pythonCode += `    if hasattr(_box6, '__len__') and len(_box6) == 3: _box6 = list(_box6) + [90.0, 90.0, 90.0]\n`;
-          pythonCode += `    _nsol = len({(a.get('molid'), a.get('resnr', a.get('resnum'))) for a in _wat})\n`;
-          pythonCode += `    _ionc = _Counter(str(a.get('resname')) for a in _ion)\n`;
-          pythonCode += `    _mco = [(_m, 1) for _m in _nuc['molnames']] + ([('SOL', _nsol)] if _nsol else []) + [(_k, _v) for _k, _v in _ionc.items()]\n`;
-          pythonCode += `    _wmt(_all, {}, _box6, '${outName}.top', '${outName}.gro', mineral_ff='minff', water_model='${waterLower}', ion_model='${ionCombine}', nucleic=_nuc, mol_counts_override=_mco)\n`;
+          pythonCode += `    # [ molecules ] is auto-derived from nucleic=_nuc (chain names) + the water/ion atoms, so no mol_counts_override is needed.\n`;
+          pythonCode += `    _wmt(_all, {}, _box6, '${outName}.top', '${outName}.gro', mineral_ff='minff', water_model='${waterLower}', ion_model='${waterUpper}_HFE_LM', nucleic=_nuc)\n`;
           pythonCode += `    _gmxexp.stage_minff('.', defines=[])  # bundle min.ff next to the .top (water/ion #includes)\n`;
           pythonCode += `    print("Export: solvated OL24 + min.ff topology (%d atoms = %d DNA/RNA + %d water + %d ions); min.ff bundled." % (len(_all), len(_dnar), len(_wat), len(_ion)))\n`;
           pythonCode += `else:\n`;

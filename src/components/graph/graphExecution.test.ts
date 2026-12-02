@@ -837,7 +837,8 @@ describe('graphExecution — organic lazy parametrization', () => {
     const code = generatePythonCode(nodes, edges, 'minimal');
     expect(code).toContain("_nuc_solv = bool(_nuc_atoms)");
     expect(code).toContain("write_nucleic_merge_files as _wnmf");
-    expect(code).toContain("nucleic=_nuc, mol_counts_override=_mco");
+    // [ molecules ] auto-derived from nucleic=_nuc since 312c08d; the nucleic call takes no mol_counts_override
+    expect(code).toContain("ion_model='SPCE_HFE_LM', nucleic=_nuc)");
     expect(code).toContain("water_model='spce'");
     // solvated path reconstructs DNA from the OL24 rows and still stages min.ff
     expect(code).toContain("for _o, _r in _nuc['rows']:");
