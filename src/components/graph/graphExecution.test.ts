@@ -814,13 +814,33 @@ describe('graphExecution — organic lazy parametrization', () => {
       { id: 'sim', type: 'simulate', position: { x: 200, y: 0 }, data: { engine: 'gromacs', simType: 'minimize' } },
     ];
     const code = generatePythonCode(nodes, [{ id: 'e', source: 'dna', target: 'sim', targetHandle: 'in' }], 'minimal');
-    expect(code).toContain("_nuc_sim = bool(_nuc_atoms)");
+    expect(code).toContain("_nuc_dry = bool(_nuc_atoms)");
     expect(code).toContain("ap.write_nucleic_gmx(");
-    // stage_minff must be skipped for the self-contained OL24 topology
-    expect(code).toContain("if not _nuc_sim:");
-    // mixed + solvated cases are guarded
+    // stage_minff must be skipped for the self-contained dry OL24 topology
+    expect(code).toContain("if not _nuc_dry:");
+    // DNA + mineral is still guarded (Phase 4)
     expect(code).toContain("not wired yet");
-    expect(code).toContain("Solvated DNA/RNA GROMACS simulation is coming next");
+  });
+
+  it('simulating a SOLVATED DNA merges OL24 + min.ff water/ions via write_merged_top(nucleic=)', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'sol', type: 'solvent', position: { x: 100, y: 0 }, data: { waterModel: 'spce' } },
+      { id: 'ions', type: 'ions', position: { x: 150, y: 0 }, data: { ion: 'Na', ionCount: 18 } },
+      { id: 'sim', type: 'simulate', position: { x: 200, y: 0 }, data: { engine: 'gromacs', simType: 'minimize' } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e1', source: 'dna', target: 'sol', targetHandle: 'in' },
+      { id: 'e2', source: 'sol', target: 'ions', targetHandle: 'in' },
+      { id: 'e3', source: 'ions', target: 'sim', targetHandle: 'in' },
+    ];
+    const code = generatePythonCode(nodes, edges, 'minimal');
+    expect(code).toContain("_nuc_solv = bool(_nuc_atoms)");
+    expect(code).toContain("write_nucleic_merge_files as _wnmf");
+    expect(code).toContain("nucleic=_nuc, mol_counts_override=_mco");
+    expect(code).toContain("water_model='spce'");
+    // solvated path reconstructs DNA from the OL24 rows and still stages min.ff
+    expect(code).toContain("for _o, _r in _nuc['rows']:");
   });
 
   it('simulating DNA with the OpenMM engine is guarded with a switch-to-GROMACS error', () => {
