@@ -742,4 +742,40 @@ describe('graphExecution — organic lazy parametrization', () => {
       [{ id: 'e', source: 's', target: 'x', targetHandle: 'in' }], 'minimal');
     expect(coordsOnly).not.toContain('Cannot export a topology for organic');
   });
+
+  it('nucleic node emits build_nucleic with the core duplex args and normalises the box', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 },
+        data: { sequence: 'GCGAATTCGC', kind: 'dna', form: '', doubleStranded: true, periodic: false, phosphate5: false } },
+    ];
+    const code = generatePythonCode(nodes, [], 'minimal');
+    expect(code).toContain("ap.build_nucleic('GCGAATTCGC', kind='dna', double_stranded=True, periodic=False, phosphate5=False)");
+    // Box returned by build_nucleic is normalised the same way as structure imports.
+    expect(code).toContain('ap.Cell2Box_dim(');
+    // Auto form (blank) must NOT emit a form= kwarg.
+    expect(code).not.toContain("form=''");
+  });
+
+  it('nucleic node sanitises the sequence (uppercases, drops non-RNA letters) and passes form + advanced opts', () => {
+    const nodes: Node[] = [
+      { id: 'rna', type: 'nucleic', position: { x: 0, y: 0 },
+        data: { sequence: ' gcg aauu cgc 123 ', kind: 'rna', form: 'A', doubleStranded: false, periodic: true,
+                phosphate5: true, turns: '2', rise: '2.81', padding: '12' } },
+    ];
+    const code = generatePythonCode(nodes, [], 'minimal');
+    // whitespace/digits removed, lowercased -> uppercased, kept as a contiguous RNA string
+    expect(code).toContain("ap.build_nucleic('GCGAAUUCGC', kind='rna', form='A', double_stranded=False, periodic=True, phosphate5=True");
+    expect(code).toContain('turns=2');
+    expect(code).toContain('rise=2.81');
+    expect(code).toContain('padding=12');
+  });
+
+  it('nucleic node strips a stray T from an RNA sequence (T not in the RNA alphabet)', () => {
+    const nodes: Node[] = [
+      { id: 'rna', type: 'nucleic', position: { x: 0, y: 0 },
+        data: { sequence: 'GCGTAUUC', kind: 'rna' } },
+    ];
+    const code = generatePythonCode(nodes, [], 'minimal');
+    expect(code).toContain("ap.build_nucleic('GCGAUUC', kind='rna'");
+  });
 });

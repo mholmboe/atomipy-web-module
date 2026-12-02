@@ -360,14 +360,28 @@ export function computeReadiness(nodes: Node[], edges: Edge[]): ReadinessItem[] 
     }
   }
 
-  // (a) A source/structure node must exist.
-  const hasSource = nodes.some((n) => n.type === "structure");
+  // (a) A source/structure node must exist (Import Structure or DNA/RNA builder).
+  const hasSource = nodes.some((n) => n.type === "structure" || n.type === "nucleic");
   if (!hasSource) {
     items.push({
       id: "no-source", severity: "error",
-      message: "No Import Structure node — add one (mineral, organic molecule, water box, or built lattice) to start the workflow.",
+      message: "No Import Structure node — add one (mineral, organic molecule, water box, built lattice, or DNA/RNA) to start the workflow.",
       fix: { kind: "addImport", label: "Add Import" },
     });
+  }
+
+  // (a1) A DNA/RNA builder with no usable sequence yet.
+  for (const n of nodes) {
+    if (n.type !== "nucleic") continue;
+    const kind = getString(n.data, "kind", "dna") === "rna" ? "rna" : "dna";
+    const allowed = kind === "rna" ? /[^ACGUN]/g : /[^ACGTN]/g;
+    const seq = getString(n.data, "sequence", "").toUpperCase().replace(/[^A-Z]/g, "").replace(allowed, "");
+    if (seq.length === 0) {
+      items.push({
+        id: `nucleic-empty-${n.id}`, severity: "error", nodeId: n.id,
+        message: `DNA/RNA Builder (${n.id}): enter a sequence (${kind === "rna" ? "A U G C" : "A T G C"}) to build a helix.`,
+      });
+    }
   }
 
   // (a2) A structure node that hasn't picked/loaded a structure yet.
@@ -818,6 +832,38 @@ export function generatePythonCode(
           pythonCode += `if hasattr(${blockOutBox}, '__len__') and len(${blockOutBox}) in [3, 6]:\n`;
           pythonCode += `    ${blockOutBox} = ap.Cell2Box_dim(${blockOutBox})\n`;
         }
+        stateVars.set(id, { atoms: blockOutAtoms, box: blockOutBox });
+        break;
+      }
+      case "nucleic": {
+        // DNA/RNA helix builder (atomipy.build_nucleic). Source node: emits
+        // coordinates + an orthogonal box; the Box reads the cell through the
+        // normal upstream trace. GROMACS/OL24 topology export is a later phase.
+        const kind = getString(data, "kind", "dna") === "rna" ? "rna" : "dna";
+        const allowed = kind === "rna" ? /[^ACGUN]/g : /[^ACGTN]/g;
+        const seq = getString(data, "sequence", "").toUpperCase().replace(/[^A-Z]/g, "").replace(allowed, "");
+        const form = getString(data, "form", "").trim();
+        const ds = getBoolean(data, "doubleStranded", true) ? "True" : "False";
+        const periodic = getBoolean(data, "periodic", false) ? "True" : "False";
+        const phos5 = getBoolean(data, "phosphate5", false) ? "True" : "False";
+        const args: string[] = [`'${pyEscape(seq)}'`, `kind='${kind}'`];
+        if (form === "B" || form === "A" || form === "RNA") args.push(`form='${form}'`);
+        args.push(`double_stranded=${ds}`, `periodic=${periodic}`, `phosphate5=${phos5}`);
+        const optNum = (key: string, pyName: string, int = false) => {
+          const raw = getString(data, key, "").trim();
+          if (raw === "") return;
+          const v = int ? parseInt(raw, 10) : parseFloat(raw);
+          if (Number.isFinite(v)) args.push(`${pyName}=${v}`);
+        };
+        optNum("basesPerTurn", "bases_per_turn");
+        optNum("rise", "rise");
+        optNum("turns", "turns", true);
+        optNum("padding", "padding");
+        pythonCode += `${blockOutAtoms}, ${blockOutBox} = ap.build_nucleic(${args.join(", ")})\n`;
+        pythonCode += `if ${blockOutBox} is None or (not isinstance(${blockOutBox}, str) and hasattr(${blockOutBox}, '__len__') and len(${blockOutBox}) == 0):\n`;
+        pythonCode += `    ${blockOutBox} = [50.0, 50.0, 50.0, 90.0, 90.0, 90.0]\n`;
+        pythonCode += `if hasattr(${blockOutBox}, '__len__') and len(${blockOutBox}) in [3, 6]:\n`;
+        pythonCode += `    ${blockOutBox} = ap.Cell2Box_dim(${blockOutBox})\n`;
         stateVars.set(id, { atoms: blockOutAtoms, box: blockOutBox });
         break;
       }

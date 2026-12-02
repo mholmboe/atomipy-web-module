@@ -116,6 +116,37 @@ export const NODE_HELP: Record<string, NodeHelp> = {
     ],
   },
 
+  nucleic: {
+    title: "DNA / RNA Builder",
+    summary:
+      "Builds an all-atom DNA or RNA helix from a nucleotide sequence — a single strand or a Watson–Crick duplex — ready to view, box, replicate, merge with other structures, or export. A SOURCE node: like Import Structure, it starts a workflow (no input).",
+    features: [
+      "Sequence entered 5′→3′; non-matching letters for the chosen type are ignored (DNA: A T G C, RNA: A U G C).",
+      "Type (DNA/RNA) and helix Form — Auto, B, A, or RNA (A-form geometry for RNA).",
+      "Double-stranded builds the complementary strand into a duplex; unticked gives a single strand.",
+      "Periodic builds an infinite helix along z (the last residue's O3′ bonds to the first residue's P across the box) for continuous-fiber models.",
+      "Optional 5′ phosphate, and Advanced overrides: bases per turn, rise (Å), turns, and box padding (Å).",
+    ],
+    theory: [
+      "Residues are placed on an ideal helix: each base pair is translated by the rise along z and rotated by the twist (360°/bases-per-turn) about z, then the standard base/backbone geometry is attached — no pdb2gmx needed.",
+      "The returned orthogonal box wraps the helix plus padding on each side; periodic mode instead sizes z so the helix repeat is commensurate with the box.",
+    ],
+    quirks: [
+      "Coordinates only here — the OL24 (AMBER) force field, GROMACS topology (.gro/.top/.itp) and simulation are wired in later phases.",
+      "RNA form is only offered when Type = RNA; switching RNA→DNA resets it to Auto.",
+      "Periodic helices need the box z to match the helix repeat — use the Advanced turns/rise if the auto box is not commensurate.",
+    ],
+    after: [
+      "Set System Box — override the auto cell if needed.",
+      "Replicate / Merge / Insert — build larger systems or place the helix near another structure (e.g. a mineral surface).",
+      "Viewer — preview the built helix; Export — write coordinates.",
+    ],
+    tips: [
+      "Start with a short palindrome (e.g. GCGAATTCGC) to sanity-check the duplex before scaling up.",
+      "For a duplex, enter only one strand — the complement is generated automatically.",
+    ],
+  },
+
   organic: {
     title: "Import Structure — Organic",
     summary:

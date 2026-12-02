@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import {
   Play,
   FileInput,
+  Dna,
   Grid3x3,
   Target,
   Combine,
@@ -79,6 +80,7 @@ import { generatePythonCode, checkWorkflowPrerequisites, type ReadinessFix } fro
 
 // Import Custom Nodes
 import { StructureNode } from "./nodes/StructureNode";
+import { NucleicNode } from "./nodes/NucleicNode";
 import { ReplicateNode } from "./nodes/ReplicateNode";
 import { ExportNode } from "./nodes/ExportNode";
 import { TopologyNode } from "./nodes/TopologyNode";
@@ -136,6 +138,7 @@ const edgeTypes = {
 const nodeTypes = {
   // Primary nodes (actively in toolbar)
   structure: StructureNode,
+  nucleic: NucleicNode,
   ions: IonsNode,
   replicate: ReplicateNode,
   box: BoxNode,
@@ -667,6 +670,7 @@ type RunNodeStatus = "queued" | "running" | "done" | "error" | "skipped";
 
 const NODE_PURPOSE_DOCS: Record<string, string> = {
   structure: "Imports a starting structure: inorganic (upload or the Library = presets + crystals) or organic (SMILES, file, or molecule library).",
+  nucleic: "Builds a DNA or RNA helix from a sequence (single strand or duplex, A/B/RNA form, optional periodic infinite helix).",
   preset: "Imports a preset structure file.",
   upload: "Imports an uploaded structure file.",
   merge: "Merges two structures while applying a distance filter.",
@@ -1446,6 +1450,14 @@ export default function VisualBuilder() {
 
     if (type === "structure") {
       baseData.source = "upload";
+    }
+
+    if (type === "nucleic") {
+      baseData.kind = "dna";
+      baseData.form = "";
+      baseData.doubleStranded = true;
+      baseData.periodic = false;
+      baseData.phosphate5 = false;
     }
 
     if (type === "insert") {
@@ -2749,6 +2761,9 @@ export default function VisualBuilder() {
           <div className="flex items-center gap-1 bg-muted p-1 rounded-lg flex-nowrap overflow-x-auto w-full min-w-0">
             <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("structure")} title="Import Structure">
               <FileInput className="w-4 h-4 text-slate-500" /> Import
+            </Button>
+            <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("nucleic")} title="Build DNA / RNA helix">
+              <Dna className="w-4 h-4 text-slate-500" /> DNA/RNA
             </Button>
             <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("replicate")} title="Replicate">
               <Grid3x3 className="w-4 h-4 text-slate-500" /> Rep
