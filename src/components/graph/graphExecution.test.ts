@@ -790,8 +790,9 @@ describe('graphExecution — organic lazy parametrization', () => {
     expect(code).toContain("amber14sb_OL24.ff");
     // no upstream Solvent node -> water=None (no broken water #include)
     expect(code).toContain("periodic=None, water=None)");
-    // mixed DNA+mineral is guarded as not-yet-supported
-    expect(code).toContain("not available yet");
+    // mixed DNA+mineral is handled by the _nuc_mixed merged-topology branch
+    expect(code).toContain("_nuc_mixed = bool(_nuc_atoms) and bool(_non_nuc)");
+    expect(code).toContain("if _nuc_mixed:");
   });
 
   it('a Solvent node upstream of a DNA export maps to an OL24-supported water #include', () => {
@@ -818,8 +819,8 @@ describe('graphExecution — organic lazy parametrization', () => {
     expect(code).toContain("ap.write_nucleic_gmx(");
     // stage_minff must be skipped for the self-contained dry OL24 topology
     expect(code).toContain("if not _nuc_dry:");
-    // DNA + mineral is still guarded (Phase 4)
-    expect(code).toContain("not wired yet");
+    // DNA + mineral is handled by the _nuc_mixed merged-topology branch (Phase 4)
+    expect(code).toContain("_nuc_mixed = bool(_nuc_atoms) and bool(_non_nuc_sim)");
   });
 
   it('simulating a SOLVATED DNA merges OL24 + min.ff water/ions via write_merged_top(nucleic=)', () => {
@@ -851,5 +852,80 @@ describe('graphExecution — organic lazy parametrization', () => {
     ];
     const code = generatePythonCode(nodes, [{ id: 'e', source: 'dna', target: 'sim', targetHandle: 'in' }], 'minimal');
     expect(code).toContain("Switch the Simulate node's engine to GROMACS");
+  });
+
+  // ---- Phase 4: DNA/RNA + mineral in one merged topology ----
+  // Graph: structure(pyrophyllite) -> ff(minff) \
+  //                                               add -> simulate/export
+  //                        nucleic(dna) ---------/
+  it('simulating DNA + MINFF mineral emits the _nuc_mixed merged-topology branch', () => {
+    const nodes: Node[] = [
+      { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'preset', value: 'pyrophyllite.pdb' } },
+      { id: 'ff', type: 'forcefield', position: { x: 100, y: 0 }, data: { forcefield: 'minff' } },
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 100 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'add', type: 'add', position: { x: 200, y: 50 }, data: {} },
+      { id: 'sim', type: 'simulate', position: { x: 300, y: 50 }, data: { engine: 'gromacs', simType: 'minimize' } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e1', source: 's', target: 'ff', targetHandle: 'in' },
+      { id: 'e2', source: 'ff', target: 'add', targetHandle: 'in' },
+      { id: 'e3', source: 'dna', target: 'add', targetHandle: 'in' },
+      { id: 'e4', source: 'add', target: 'sim', targetHandle: 'in' },
+    ];
+    const code = generatePythonCode(nodes, edges, 'minimal');
+    expect(code).toContain("_nuc_mixed = bool(_nuc_atoms) and bool(_non_nuc_sim)");
+    expect(code).toContain("if _nuc_mixed:");
+    // mineral itp built from the non-nucleic atoms, DNA rebuilt from OL24 rows
+    expect(code).toContain("ap.merge_top({'atoms': _min_only, 'itp': None");
+    expect(code).toContain("_wnmf(_dna_only, '.'");
+    // mineral FIRST, then DNA chains, then water, then ions
+    expect(code).toContain("_all = list(_min_only) + _dnar + _wat + _ion");
+    // one merged .top carrying both the mineral itp and nucleic=
+    expect(code).toContain("ap.write_merged_top(_all, _mitp");
+    expect(code).toContain("mineral_ff='minff'");
+    expect(code).toContain("nucleic=_nuc");
+  });
+
+  it('exporting DNA + MINFF mineral emits a single merged .top and bundles min.ff', () => {
+    const nodes: Node[] = [
+      { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'preset', value: 'pyrophyllite.pdb' } },
+      { id: 'ff', type: 'forcefield', position: { x: 100, y: 0 }, data: { forcefield: 'minff' } },
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 100 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'add', type: 'add', position: { x: 200, y: 50 }, data: {} },
+      { id: 'exp', type: 'export', position: { x: 300, y: 50 }, data: { outputName: 'dna_min', structureFormat: 'gro', topologyFormat: 'itp' } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e1', source: 's', target: 'ff', targetHandle: 'in' },
+      { id: 'e2', source: 'ff', target: 'add', targetHandle: 'in' },
+      { id: 'e3', source: 'dna', target: 'add', targetHandle: 'in' },
+      { id: 'e4', source: 'add', target: 'exp', targetHandle: 'in' },
+    ];
+    const code = generatePythonCode(nodes, edges, 'minimal');
+    expect(code).toContain("_nuc_mixed = bool(_nuc_atoms) and bool(_non_nuc)");
+    expect(code).toContain("if _nuc_mixed:");
+    expect(code).toContain("ap.write_merged_top(_all, _mitp");
+    expect(code).toContain("nucleic=_nuc");
+    expect(code).toContain("mineral_ff='minff'");
+    // bundle min.ff next to the .top for a self-contained download
+    expect(code).toContain("_gmxexp.stage_minff('.', defines=[])");
+  });
+
+  it('exporting DNA + CLAYFF mineral selects the clayff macro', () => {
+    const nodes: Node[] = [
+      { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'preset', value: 'pyrophyllite.pdb' } },
+      { id: 'ff', type: 'forcefield', position: { x: 100, y: 0 }, data: { forcefield: 'clayff' } },
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 100 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'add', type: 'add', position: { x: 200, y: 50 }, data: {} },
+      { id: 'exp', type: 'export', position: { x: 300, y: 50 }, data: { outputName: 'dna_clay', structureFormat: 'gro', topologyFormat: 'itp' } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e1', source: 's', target: 'ff', targetHandle: 'in' },
+      { id: 'e2', source: 'ff', target: 'add', targetHandle: 'in' },
+      { id: 'e3', source: 'dna', target: 'add', targetHandle: 'in' },
+      { id: 'e4', source: 'add', target: 'exp', targetHandle: 'in' },
+    ];
+    const code = generatePythonCode(nodes, edges, 'minimal');
+    expect(code).toContain("if _nuc_mixed:");
+    expect(code).toContain("mineral_ff='clayff'");
   });
 });

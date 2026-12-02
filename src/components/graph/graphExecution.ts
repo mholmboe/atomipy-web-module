@@ -2169,17 +2169,58 @@ export function generatePythonCode(
           pythonCode += `_dummy_frame = [a for a in ${inAtoms} if a.get('_dummy_type')]\n`;
           pythonCode += `_freeze_kw = {}  # frozen-dummy freeze kwargs (empty for normal MINFF/CLAYFF runs)\n`;
           // Nucleic (DNA/RNA, AMBER OL24) takes priority over the mineral/organic branches.
-          // v1: dry duplex only (EM / vacuum MD). The auto .mdp already sets
-          // periodic-molecules = yes. Solvated DNA (via the merged-topology path) and
-          // DNA+mineral are guarded below until their phases land.
+          // The auto .mdp already sets periodic-molecules = yes. Four cases:
+          //   _nuc_mixed -> DNA/RNA + mineral(+water/ions) in one merged .top (write_merged_top(nucleic=, itp=mineral))
+          //   _nuc_dry   -> standalone dry duplex (OL24, EM / vacuum MD)
+          //   _nuc_solv  -> solvated DNA/RNA (OL24 + min.ff water/ions, no mineral)
           pythonCode += `_NUC_RES = {'DA','DT','DG','DC','DA5','DA3','DT5','DT3','DG5','DG3','DC5','DC3','A','U','G','C','RA','RU','RG','RC','A5','A3','U5','U3','G5','G3','C5','C3','RA5','RA3','RU5','RU3','RG5','RG3','RC5','RC3'}\n`;
           pythonCode += `_nuc_atoms = [a for a in ${inAtoms} if str(a.get('resname','')).upper() in _NUC_RES]\n`;
           pythonCode += `_non_nuc_sim = [a for a in ${inAtoms} if str(a.get('resname','')).upper() not in _NUC_RES and str(a.get('resname','')).upper() not in _solvent_ion_res]\n`;
           pythonCode += `_nuc_dry = bool(_nuc_atoms) and not _non_nuc_sim and not _has_solvent_or_ions\n`;
           pythonCode += `_nuc_solv = bool(_nuc_atoms) and not _non_nuc_sim and _has_solvent_or_ions\n`;
-          pythonCode += `if _nuc_atoms and _non_nuc_sim:\n`;
-          pythonCode += `    raise RuntimeError("Simulating DNA/RNA combined with mineral/other components in GROMACS is not wired yet (planned). Simulate the DNA/RNA on its own branch for now.")\n`;
-          pythonCode += `if _nuc_dry:\n`;
+          pythonCode += `_nuc_mixed = bool(_nuc_atoms) and bool(_non_nuc_sim)\n`;
+          pythonCode += `if _nuc_mixed:\n`;
+          pythonCode += `    # DNA/RNA + mineral in ONE merged topology: OL24 nucleic (renamed H_na/O_na) + MINFF/CLAYFF mineral, plus any water/ions. mineral FIRST, then DNA chains, then water, then ions (each contiguous for _mol_sequence_with_nucleic).\n`;
+          pythonCode += `    from atomipy.nucleic_top import write_nucleic_merge_files as _wnmf\n`;
+          pythonCode += `    _sol_res = {'SOL','WAT','HOH','TIP3','OPC','OPC3','SPC','SPCE','TIP4','TIP5'}\n`;
+          pythonCode += `    _dna_only = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _NUC_RES]\n`;
+          pythonCode += `    _min_only = list(_non_nuc_sim)  # non-nucleic, non-water, non-ion (the mineral/other framework)\n`;
+          pythonCode += `    _wat = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _sol_res]\n`;
+          pythonCode += `    _ion = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _solvent_ion_res and str(a.get('resname','')).upper() not in _sol_res]\n`;
+          pythonCode += `    # Resolve the mineral FF variant + water/ion model from the mineral defines (as the mineral merged branch does).\n`;
+          pythonCode += `    _defines = ${definesExpr}\n`;
+          pythonCode += `    _ff_variant = "MINFF_k500"; _water_model = "${waterModel.toLowerCase()}"; _ion_model = "${waterModel.toUpperCase()}_HFE_LM"\n`;
+          pythonCode += `    for _d in _defines:\n`;
+          pythonCode += `        if "CLAYFF" in _d: _ff_variant = "CLAYFF_EXT"\n`;
+          pythonCode += `        elif "MINFF" in _d: _ff_variant = _d\n`;
+          pythonCode += `        _d_parts = [p.upper() for p in _d.split('_')]\n`;
+          pythonCode += `        for _w in ['spce','opc3','tip3pfb','tip3p','opc','tip4pew','tip4p','spc','tip5p']:\n`;
+          pythonCode += `            if _w.upper() in _d_parts or _w.upper() == _d.upper(): _water_model = _w\n`;
+          pythonCode += `    # Mineral itp: reuse an attached itp, else build it from the mineral atoms (merge_top), as the mineral merged branch does.\n`;
+          pythonCode += `    if _has_itp:\n`;
+          pythonCode += `        _mitp = ${inAtoms}.itp\n`;
+          pythonCode += `    else:\n`;
+          pythonCode += `        _, _mitp, _ = ap.merge_top({'atoms': _min_only, 'itp': None, 'box': ${inBox}})\n`;
+          pythonCode += `    _org_itps = []\n`;
+          pythonCode += `    if _mitp.get('_source_itp'): _org_itps.append(_os.path.basename(_mitp['_source_itp']))\n`;
+          pythonCode += `    for _oi in _mitp.get('_original_itps', []) or []:\n`;
+          pythonCode += `        _src = _oi.get('_source_itp') if isinstance(_oi, dict) else None\n`;
+          pythonCode += `        if _src and _os.path.basename(_src) not in _org_itps: _org_itps.append(_os.path.basename(_src))\n`;
+          pythonCode += `    _nuc = _wnmf(_dna_only, '.', prefix='${simBase}_na', ff='amber14sb_OL24', periodic=None, verbose=False)\n`;
+          pythonCode += `    _cmol, _nx, _dnar = {}, 1, []\n`;
+          pythonCode += `    for _o, _r in _nuc['rows']:\n`;
+          pythonCode += `        _cid = _o.get('chain_id', _o.get('molid'))\n`;
+          pythonCode += `        if _cid not in _cmol: _cmol[_cid] = _nx; _nx += 1\n`;
+          pythonCode += `        _na = dict(_o); _na['type'] = _r['name']; _na['fftype'] = _r['type']\n`;
+          pythonCode += `        _na['resname'] = _r['resname']; _na['charge'] = _r['charge']; _na['molid'] = _cmol[_cid]\n`;
+          pythonCode += `        _dnar.append(_na)\n`;
+          pythonCode += `    _all = list(_min_only) + _dnar + _wat + _ion\n`;
+          pythonCode += `    _wkw = dict(water_model=_water_model, ion_model=_ion_model) if (_wat or _ion) else {}\n`;
+          pythonCode += `    # [ molecules ] is auto-derived from nucleic=_nuc (chains) + the mineral/water/ion runs, so no mol_counts_override.\n`;
+          pythonCode += `    ap.write_merged_top(_all, _mitp, ${inBox}, _top_path, _gro_path, mineral_ff='${mineralFF === "clayff" ? "clayff" : "minff"}', minff_variant=_ff_variant, organic_itps=_org_itps or None, angle_ka=${writeAngles ? mineralKangle : "None"}, nucleic=_nuc, **_wkw)\n`;
+          pythonCode += `    _gmx_defines = []  # merged .top self-defines the mineral/water/ion #defines\n`;
+          pythonCode += `    print("[nucleic] GROMACS: merged OL24 + mineral topology (%d atoms = %d mineral + %d DNA/RNA + %d water + %d ions)." % (len(_all), len(_min_only), len(_dnar), len(_wat), len(_ion)))\n`;
+          pythonCode += `elif _nuc_dry:\n`;
           pythonCode += `    # Dry DNA/RNA: standalone OL24 topology; copy the force field next to the .top so grompp resolves its #includes.\n`;
           pythonCode += `    import shutil as _nsh\n`;
           pythonCode += `    _ol24 = _os.path.join(_os.path.dirname(ap.__file__), 'ffparams', 'amber14sb_OL24.ff')\n`;
@@ -3990,18 +4031,49 @@ export function generatePythonCode(
           //    downloaded bundle resolves its #includes offline.
           //  - mineral/organic (MINFF/CLAYFF/GAFF/Dummy) via the proven write_merged_top
           //    (mineral inline + #include water/ions + organic .itp) + a modular inorganic .itp.
-          // A single system mixing DNA/RNA WITH mineral/other needs the merged-topology
-          // path (write_merged_top(nucleic=...)) — wired in a later phase; guarded here.
+          // A single system mixing DNA/RNA WITH mineral/other uses the merged-topology
+          // path (write_merged_top(itp=mineral, nucleic=...)) — the _nuc_mixed branch below.
           const OL24_WATERS = new Set(["spc", "spce", "tip3p", "tip4p", "tip4pew", "tip5p"]);
           const nucWater = OL24_WATERS.has(waterLower) ? waterLower : "";
           pythonCode += `_NUC_RES = {'DA','DT','DG','DC','DA5','DA3','DT5','DT3','DG5','DG3','DC5','DC3','A','U','G','C','RA','RU','RG','RC','A5','A3','U5','U3','G5','G3','C5','C3','RA5','RA3','RU5','RU3','RG5','RG3','RC5','RC3'}\n`;
           pythonCode += `_solvent_ion_res = {'SOL','WAT','HOH','TIP3','OPC','OPC3','SPC','SPCE','TIP4','TIP5','ION','NA','CL','K','LI','CS','RB','F','BR','I','CA','MG','ZN','NA+','CL-','K+','CA2+','MG2+','ZN2+'}\n`;
           pythonCode += `_nuc_atoms = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _NUC_RES]\n`;
           pythonCode += `_non_nuc = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() not in _NUC_RES and str(a.get('resname','')).upper() not in _solvent_ion_res]\n`;
-          pythonCode += `if _nuc_atoms and _non_nuc:\n`;
-          pythonCode += `    raise RuntimeError("Exporting DNA/RNA combined with mineral/other components in one GROMACS topology is not available yet (planned). Export the DNA/RNA on its own branch for now.")\n`;
           pythonCode += `_has_solv_exp = any(str(a.get('resname','')).upper() in _solvent_ion_res for a in list(${inAtoms}))\n`;
-          pythonCode += `if _nuc_atoms and not _has_solv_exp:\n`;
+          pythonCode += `_nuc_mixed = bool(_nuc_atoms) and bool(_non_nuc)\n`;
+          pythonCode += `if _nuc_mixed:\n`;
+          pythonCode += `    # DNA/RNA + mineral in ONE merged .top: OL24 nucleic (renamed H_na/O_na) + MINFF/CLAYFF mineral, plus any water/ions. mineral FIRST, then DNA chains, then water, then ions. min.ff bundled next to the .top.\n`;
+          pythonCode += `    from atomipy.nucleic_top import write_nucleic_merge_files as _wnmf\n`;
+          pythonCode += `    import atomipy.gromacs as _gmxexp\n`;
+          pythonCode += `    _sol_res = {'SOL','WAT','HOH','TIP3','OPC','OPC3','SPC','SPCE','TIP4','TIP5'}\n`;
+          pythonCode += `    _dna_only = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _NUC_RES]\n`;
+          pythonCode += `    _min_only = list(_non_nuc)  # non-nucleic, non-water, non-ion (the mineral/other framework)\n`;
+          pythonCode += `    _wat = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _sol_res]\n`;
+          pythonCode += `    _ion = [a for a in list(${inAtoms}) if str(a.get('resname','')).upper() in _solvent_ion_res and str(a.get('resname','')).upper() not in _sol_res]\n`;
+          pythonCode += `    # Mineral itp: reuse an attached itp, else build it from the mineral atoms (merge_top), as the mineral export branch does.\n`;
+          pythonCode += `    _org_itps = []\n`;
+          pythonCode += `    if hasattr(${inAtoms}, 'itp') and ${inAtoms}.itp is not None:\n`;
+          pythonCode += `        _mitp = ${inAtoms}.itp\n`;
+          pythonCode += `        for _k, _v in _mitp.items():\n`;
+          pythonCode += `            if _k.startswith('_source_itp') and _v:\n`;
+          pythonCode += `                _bn = str(_v).replace('\\\\', '/').split('/')[-1]\n`;
+          pythonCode += `                if _bn not in _org_itps: _org_itps.append(_bn)\n`;
+          pythonCode += `    else:\n`;
+          pythonCode += `        _, _mitp, _ = ap.merge_top({'atoms': _min_only, 'itp': None, 'box': ${inBox}})\n`;
+          pythonCode += `    _nuc = _wnmf(_dna_only, '.', prefix='${outName}_na', ff='amber14sb_OL24', periodic=None, verbose=False)\n`;
+          pythonCode += `    _cmol, _nx, _dnar = {}, 1, []\n`;
+          pythonCode += `    for _o, _r in _nuc['rows']:\n`;
+          pythonCode += `        _cid = _o.get('chain_id', _o.get('molid'))\n`;
+          pythonCode += `        if _cid not in _cmol: _cmol[_cid] = _nx; _nx += 1\n`;
+          pythonCode += `        _na = dict(_o); _na['type'] = _r['name']; _na['fftype'] = _r['type']\n`;
+          pythonCode += `        _na['resname'] = _r['resname']; _na['charge'] = _r['charge']; _na['molid'] = _cmol[_cid]\n`;
+          pythonCode += `        _dnar.append(_na)\n`;
+          pythonCode += `    _all = list(_min_only) + _dnar + _wat + _ion\n`;
+          pythonCode += `    _wkw = dict(water_model='${waterLower}', ion_model='${waterUpper}_HFE_LM') if (_wat or _ion) else {}\n`;
+          pythonCode += `    ap.write_merged_top(_all, _mitp, ${inBox}, '${outName}.top', '${outName}.gro', mineral_ff='${mineralFF === "clayff" ? "clayff" : "minff"}', minff_variant='${exportFfVariant}', organic_itps=_org_itps or None, angle_ka=${exportAngleKaPy}, nucleic=_nuc, **_wkw)\n`;
+          pythonCode += `    _gmxexp.stage_minff('.', defines=[])  # bundle min.ff next to the .top (mineral/water/ion #includes)\n`;
+          pythonCode += `    print("Export: merged OL24 + mineral topology (%d atoms = %d mineral + %d DNA/RNA + %d water + %d ions); min.ff bundled." % (len(_all), len(_min_only), len(_dnar), len(_wat), len(_ion)))\n`;
+          pythonCode += `elif _nuc_atoms and not _has_solv_exp:\n`;
           pythonCode += `    # Standalone (dry) DNA/RNA (OL24). Bundle the force field next to the .top so the download is self-contained.\n`;
           pythonCode += `    import os as _nos, shutil as _nsh\n`;
           pythonCode += `    _ol24 = _nos.path.join(_nos.path.dirname(ap.__file__), 'ffparams', 'amber14sb_OL24.ff')\n`;
