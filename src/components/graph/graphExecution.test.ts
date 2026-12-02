@@ -807,4 +807,28 @@ describe('graphExecution — organic lazy parametrization', () => {
     const code = generatePythonCode(nodes, edges, 'minimal');
     expect(code).toContain("water='tip3p')");
   });
+
+  it('simulating a dry DNA with the GROMACS engine writes the OL24 topology and skips stage_minff', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'sim', type: 'simulate', position: { x: 200, y: 0 }, data: { engine: 'gromacs', simType: 'minimize' } },
+    ];
+    const code = generatePythonCode(nodes, [{ id: 'e', source: 'dna', target: 'sim', targetHandle: 'in' }], 'minimal');
+    expect(code).toContain("_nuc_sim = bool(_nuc_atoms)");
+    expect(code).toContain("ap.write_nucleic_gmx(");
+    // stage_minff must be skipped for the self-contained OL24 topology
+    expect(code).toContain("if not _nuc_sim:");
+    // mixed + solvated cases are guarded
+    expect(code).toContain("not wired yet");
+    expect(code).toContain("Solvated DNA/RNA GROMACS simulation is coming next");
+  });
+
+  it('simulating DNA with the OpenMM engine is guarded with a switch-to-GROMACS error', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'sim', type: 'simulate', position: { x: 200, y: 0 }, data: { engine: 'openmm', simType: 'minimize' } },
+    ];
+    const code = generatePythonCode(nodes, [{ id: 'e', source: 'dna', target: 'sim', targetHandle: 'in' }], 'minimal');
+    expect(code).toContain("Switch the Simulate node's engine to GROMACS");
+  });
 });

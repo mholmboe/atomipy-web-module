@@ -175,7 +175,8 @@ export function checkWorkflowPrerequisites(nodes: Node[], edges: Edge[]): string
     if (node.type === "simulate") {
       const upstreams = getUpstreamNodeTypes(node.id);
       const hasSolventOrIons = upstreams.has("solvent") || upstreams.has("ions");
-      if (!upstreams.has("forcefield") && !hasSolventOrIons) {
+      // A DNA/RNA builder carries its own (OL24) force field, so it needs no Forcefield node.
+      if (!upstreams.has("forcefield") && !hasSolventOrIons && !upstreams.has("nucleic")) {
         warnings.push(`Warning (Simulation Node ${node.id}): connect a Forcefield node (mineral/organic) — or a Solvate/Ions node for a pure solvent/ion system — upstream so simulation parameters are defined.`);
       }
     }
@@ -2167,7 +2168,27 @@ export function generatePythonCode(
           pythonCode += `_has_itp = hasattr(${inAtoms}, 'itp') and ${inAtoms}.itp is not None\n`;
           pythonCode += `_dummy_frame = [a for a in ${inAtoms} if a.get('_dummy_type')]\n`;
           pythonCode += `_freeze_kw = {}  # frozen-dummy freeze kwargs (empty for normal MINFF/CLAYFF runs)\n`;
-          pythonCode += `if _dummy_frame:\n`;
+          // Nucleic (DNA/RNA, AMBER OL24) takes priority over the mineral/organic branches.
+          // v1: dry duplex only (EM / vacuum MD). The auto .mdp already sets
+          // periodic-molecules = yes. Solvated DNA (via the merged-topology path) and
+          // DNA+mineral are guarded below until their phases land.
+          pythonCode += `_NUC_RES = {'DA','DT','DG','DC','DA5','DA3','DT5','DT3','DG5','DG3','DC5','DC3','A','U','G','C','RA','RU','RG','RC','A5','A3','U5','U3','G5','G3','C5','C3','RA5','RA3','RU5','RU3','RG5','RG3','RC5','RC3'}\n`;
+          pythonCode += `_nuc_atoms = [a for a in ${inAtoms} if str(a.get('resname','')).upper() in _NUC_RES]\n`;
+          pythonCode += `_non_nuc_sim = [a for a in ${inAtoms} if str(a.get('resname','')).upper() not in _NUC_RES and str(a.get('resname','')).upper() not in _solvent_ion_res]\n`;
+          pythonCode += `_nuc_sim = bool(_nuc_atoms) and not _non_nuc_sim and not _has_solvent_or_ions\n`;
+          pythonCode += `if _nuc_atoms and _non_nuc_sim:\n`;
+          pythonCode += `    raise RuntimeError("Simulating DNA/RNA combined with mineral/other components in GROMACS is not wired yet (planned). Simulate the DNA/RNA on its own branch for now.")\n`;
+          pythonCode += `if _nuc_atoms and _has_solvent_or_ions and not _non_nuc_sim:\n`;
+          pythonCode += `    raise RuntimeError("Solvated DNA/RNA GROMACS simulation is coming next. For now run Energy Minimization on the dry duplex (no Solvent/Ions nodes upstream), or use the Export node to get the OL24 .top and solvate/ionize externally.")\n`;
+          pythonCode += `if _nuc_sim:\n`;
+          pythonCode += `    # Standalone DNA/RNA OL24 topology; copy the force field next to the .top so grompp resolves its #includes.\n`;
+          pythonCode += `    import shutil as _nsh\n`;
+          pythonCode += `    _ol24 = _os.path.join(_os.path.dirname(ap.__file__), 'ffparams', 'amber14sb_OL24.ff')\n`;
+          pythonCode += `    _nsh.copytree(_ol24, 'amber14sb_OL24.ff', dirs_exist_ok=True)\n`;
+          pythonCode += `    _nres = ap.write_nucleic_gmx(list(${inAtoms}), ${inBox}, '${simBase}', ff='amber14sb_OL24.ff', periodic=None, water=None)\n`;
+          pythonCode += `    _gmx_defines = []  # OL24 .top is self-contained; the auto .mdp sets periodic-molecules = yes\n`;
+          pythonCode += `    print("[nucleic] GROMACS: OL24 topology written%s; net charge %+.1f." % (' (periodic chains)' if _nres['periodic'] else '', _nres['charge']))\n`;
+          pythonCode += `elif _dummy_frame:\n`;
           pythonCode += `    # Frozen dummy mineral: bond-free self-contained .top; hold the framework rigid\n`;
           pythonCode += `    # with .mdp freezegrps (the GROMACS counterpart of OpenMM's setParticleMass=0).\n`;
           pythonCode += `    # Collect any organic GAFF/OpenFF .itp files that reached here so they are\n`;
@@ -2220,7 +2241,8 @@ export function generatePythonCode(
           pythonCode += `    ap.write_gmx_top(list(${inAtoms}), Box=${inBox}, file_path=_top_path, explicit_angles=${writeAngles ? 1 : 0}, KANGLE=${mineralKangle}, max_angle=${writeAngles ? "None" : "0.0"})\n`;
           pythonCode += `    ap.write_gro(list(${inAtoms}), ${inBox}, _gro_path)\n`;
           pythonCode += `    _gmx_defines = ['-D'+_d for _d in ${definesExpr}]  # mineral-only .top needs -D flags in the .mdp\n`;
-          pythonCode += `_gmx.stage_minff('.', defines=${definesExpr})  # define-aware: strips ffbonded lines for types absent under the active FF (e.g. Feo2/Feo3 under CLAYFF)\n`;
+          pythonCode += `if not _nuc_sim:\n`;
+          pythonCode += `    _gmx.stage_minff('.', defines=${definesExpr})  # define-aware: strips ffbonded lines for types absent under the active FF (e.g. Feo2/Feo3 under CLAYFF)\n`;
           pythonCode += `_gmx_top = _os.path.basename(_top_path)\n`;
           pythonCode += `def _gmx_run(_stage, _struct, **_kw):\n`;
           pythonCode += `    _lines = []\n`;
@@ -2355,6 +2377,11 @@ export function generatePythonCode(
         // code paths are always emitted (if/else), so the server cannot infer the
         // active type from the body — this marker states it explicitly.
         pythonCode += `# __ATOMIPY_SIM_TYPE__=${simType}\n`;
+        // DNA/RNA can't use the OpenMM path here (MINFF/CLAYFF-only loader; no OL24,
+        // no periodic molecules). Guide the user to the GROMACS engine instead.
+        pythonCode += `_NUC_RES = {'DA','DT','DG','DC','DA5','DA3','DT5','DT3','DG5','DG3','DC5','DC3','A','U','G','C','RA','RU','RG','RC','A5','A3','U5','U3','G5','G3','C5','C3','RA5','RA3','RU5','RU3','RG5','RG3','RC5','RC3'}\n`;
+        pythonCode += `if any(str(a.get('resname','')).upper() in _NUC_RES for a in ${inAtoms}):\n`;
+        pythonCode += `    raise RuntimeError("DNA/RNA systems need the GROMACS engine in the Simulate node (the OpenMM path is MINFF/CLAYFF-only and cannot use the OL24 force field or periodic molecules). Switch the Simulate node's engine to GROMACS.")\n`;
         pythonCode += `try:\n`;
         pythonCode += `    import openmm as mm\n`;
         pythonCode += `    import openmm.app as app\n`;
