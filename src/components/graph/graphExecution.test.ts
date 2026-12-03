@@ -944,4 +944,52 @@ describe('graphExecution — organic lazy parametrization', () => {
     expect(code).toContain("_cbox = 0.5 * _np.asarray(_Vbox, dtype=float).sum(axis=0)");
     expect(code).toContain("_q = _Rbox @ (_p - _cbox) + _cbox");
   });
+
+  // ---- Order-agnostic ions: replace solvent (genion-style) when the box is already solvated ----
+  it('Ions node (random) emits the order-agnostic ionize_into_solvent branch', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'sol', type: 'solvent', position: { x: 100, y: 0 }, data: { waterModel: 'spce' } },
+      { id: 'ions', type: 'ions', position: { x: 200, y: 0 }, data: { method: 'random', ionType: 'Na', count: 18 } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e1', source: 'dna', target: 'sol', targetHandle: 'in' },
+      { id: 'e2', source: 'sol', target: 'ions', targetHandle: 'in' },
+    ];
+    const code = generatePythonCode(nodes, edges, 'minimal');
+    // when solvent is present at runtime, replace water with ions instead of void placement
+    expect(code).toContain("_ions_box_full =");
+    expect(code).toContain("ap.ionize_into_solvent(");
+    // void placement remains as the else-branch fallback
+    expect(code).toContain("ap.ionize('Na'");
+  });
+
+  it('surface/bulk ion placement keeps void placement (no solvent replacement)', () => {
+    const nodes: Node[] = [
+      { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'preset', value: 'pyrophyllite.pdb' } },
+      { id: 'ions', type: 'ions', position: { x: 200, y: 0 }, data: { method: 'random', ionType: 'Na', count: 4, placement: 'surface' } },
+    ];
+    const code = generatePythonCode(nodes, [{ id: 'e', source: 's', target: 'ions', targetHandle: 'in' }], 'minimal');
+    expect(code).toContain("_ions_box_full = False");
+  });
+
+  // ---- EM->NVT carry-forward keeps the merged-topology atom order for nucleic systems ----
+  it('solvated DNA Simulate builds _carry_atoms for a correct stage hand-off', () => {
+    const nodes: Node[] = [
+      { id: 'dna', type: 'nucleic', position: { x: 0, y: 0 }, data: { sequence: 'GCGAATTCGC', kind: 'dna' } },
+      { id: 'sol', type: 'solvent', position: { x: 100, y: 0 }, data: { waterModel: 'spce' } },
+      { id: 'ions', type: 'ions', position: { x: 150, y: 0 }, data: { method: 'random', ionType: 'Na', count: 18 } },
+      { id: 'sim', type: 'simulate', position: { x: 200, y: 0 }, data: { engine: 'gromacs', simType: 'minimize' } },
+    ];
+    const edges: Edge[] = [
+      { id: 'e1', source: 'dna', target: 'sol', targetHandle: 'in' },
+      { id: 'e2', source: 'sol', target: 'ions', targetHandle: 'in' },
+      { id: 'e3', source: 'ions', target: 'sim', targetHandle: 'in' },
+    ];
+    const code = generatePythonCode(nodes, edges, 'minimal');
+    expect(code).toContain("_carry_atoms = None");
+    expect(code).toContain("_carry_atoms = [dict(_o) for _o, _r in _nuc['rows']]");
+    // carry-forward prefers _carry_atoms over a positional copy of the pre-EM list
+    expect(code).toContain("_out_atoms = _carry_atoms if ('_carry_atoms' in dir() and _carry_atoms is not None) else");
+  });
 });

@@ -1554,9 +1554,22 @@ export function generatePythonCode(
               : "";
 
           const wrappedInAtoms = `wrapped_${index}`;
-          pythonCode += `${wrappedInAtoms} = ap.wrap(${inAtoms}, ${inBox})\n`;
-          pythonCode += `${ionsVar} = ap.ionize('${ion}', resname='${ion}', limits=${limitsExpr}, num_ions=${count}, Box=${inBox}, min_distance=${dist}, solute_atoms=${wrappedInAtoms}, placement='${placement}'${directionArg})\n`;
-          pythonCode += `${blockOutAtoms} = ap.update(${inAtoms}, ${ionsVar})\n`;
+          // Order-agnostic ion placement. ap.ionize drops ions into empty voids and
+          // silently places 0 once the box is fully solvated. So if solvent is already
+          // present AND placement is 'random' (counter-ion neutralisation), replace
+          // random water molecules with ions (genion-style) instead — this works whether
+          // the Solvent node ran before or after this Ions node. 'surface'/'bulk'
+          // placement keeps the void-placement path (it needs the free-space geometry).
+          const useReplaceEligible = placement === "random";
+          pythonCode += `_ion_solv_res = {'SOL','WAT','HOH','SPC','SPCE','TIP3','TIP3P','OPC','OPC3','TIP4','TIP4P','TIP5','TIP5P','WATER'}\n`;
+          pythonCode += `_ions_box_full = ${useReplaceEligible ? `any(str(a.get('resname','')).upper() in _ion_solv_res for a in ${inAtoms})` : "False"}\n`;
+          pythonCode += `if _ions_box_full:\n`;
+          pythonCode += `    # Solvated box -> replace ${count} water molecule(s) with '${ion}' (genion-style).\n`;
+          pythonCode += `    ${blockOutAtoms} = ap.ionize_into_solvent(list(${inAtoms}), ${inBox}, '${ion}', '${ion}', ${count}, min_distance=${dist})\n`;
+          pythonCode += `else:\n`;
+          pythonCode += `    ${wrappedInAtoms} = ap.wrap(${inAtoms}, ${inBox})\n`;
+          pythonCode += `    ${ionsVar} = ap.ionize('${ion}', resname='${ion}', limits=${limitsExpr}, num_ions=${count}, Box=${inBox}, min_distance=${dist}, solute_atoms=${wrappedInAtoms}, placement='${placement}'${directionArg})\n`;
+          pythonCode += `    ${blockOutAtoms} = ap.update(${inAtoms}, ${ionsVar})\n`;
         }
         // Propagate .itp so downstream Simulate nodes use the merged-topology path
         pythonCode += `if hasattr(${inAtoms}, 'itp') and ${inAtoms}.itp is not None:\n`;
@@ -2179,6 +2192,7 @@ export function generatePythonCode(
           pythonCode += `_nuc_dry = bool(_nuc_atoms) and not _non_nuc_sim and not _has_solvent_or_ions\n`;
           pythonCode += `_nuc_solv = bool(_nuc_atoms) and not _non_nuc_sim and _has_solvent_or_ions\n`;
           pythonCode += `_nuc_mixed = bool(_nuc_atoms) and bool(_non_nuc_sim)\n`;
+          pythonCode += `_carry_atoms = None  # set by the nucleic branches to the merged-topology order (for correct EM->NVT/NPT coordinate carry-forward)\n`;
           pythonCode += `if _nuc_mixed:\n`;
           pythonCode += `    # DNA/RNA + mineral in ONE merged topology: OL24 nucleic (renamed H_na/O_na) + MINFF/CLAYFF mineral, plus any water/ions. mineral FIRST, then DNA chains, then water, then ions (each contiguous for _mol_sequence_with_nucleic).\n`;
           pythonCode += `    from atomipy.nucleic_top import write_nucleic_merge_files as _wnmf\n`;
@@ -2215,6 +2229,8 @@ export function generatePythonCode(
           pythonCode += `        _na['resname'] = _r['resname']; _na['charge'] = _r['charge']; _na['molid'] = _cmol[_cid]\n`;
           pythonCode += `        _dnar.append(_na)\n`;
           pythonCode += `    _all = list(_min_only) + _dnar + _wat + _ion\n`;
+          pythonCode += `    # Carry-forward list: SAME order as the merged .gro, but with the DNA's ORIGINAL atom names (from _o) so a chained stage can re-parametrize. Positional coord mapping onto this is correct (em.gro preserves this order).\n`;
+          pythonCode += `    _carry_atoms = [dict(_a) for _a in _min_only] + [dict(_o) for _o, _r in _nuc['rows']] + [dict(_a) for _a in _wat] + [dict(_a) for _a in _ion]\n`;
           pythonCode += `    _wkw = dict(water_model=_water_model, ion_model=_ion_model) if (_wat or _ion) else {}\n`;
           pythonCode += `    # [ molecules ] is auto-derived from nucleic=_nuc (chains) + the mineral/water/ion runs, so no mol_counts_override.\n`;
           pythonCode += `    ap.write_merged_top(_all, _mitp, ${inBox}, _top_path, _gro_path, mineral_ff='${mineralFF === "clayff" ? "clayff" : "minff"}', minff_variant=_ff_variant, organic_itps=_org_itps or None, angle_ka=${writeAngles ? mineralKangle : "None"}, nucleic=_nuc, **_wkw)\n`;
@@ -2246,6 +2262,8 @@ export function generatePythonCode(
           pythonCode += `        _na['resname'] = _r['resname']; _na['charge'] = _r['charge']; _na['molid'] = _cmol[_cid]\n`;
           pythonCode += `        _dnar.append(_na)\n`;
           pythonCode += `    _all = _dnar + _wat + _ion\n`;
+          pythonCode += `    # Carry-forward list (merged-topology order, DNA with ORIGINAL atom names) for a correct EM->NVT/NPT coordinate hand-off.\n`;
+          pythonCode += `    _carry_atoms = [dict(_o) for _o, _r in _nuc['rows']] + [dict(_a) for _a in _wat] + [dict(_a) for _a in _ion]\n`;
           pythonCode += `    _box6 = ap.Box_dim2Cell(${inBox})\n`;
           pythonCode += `    if hasattr(_box6, '__len__') and len(_box6) == 3: _box6 = list(_box6) + [90.0, 90.0, 90.0]\n`;
           pythonCode += `    # [ molecules ] is auto-derived from nucleic=_nuc (chain names) + the water/ion atoms, so no mol_counts_override is needed.\n`;
@@ -2417,7 +2435,8 @@ export function generatePythonCode(
           // on the original atoms; only update x/y/z and the box from the result .gro.
           pythonCode += `try:\n`;
           pythonCode += `    _rel_atoms, _rel_box = ap.import_auto(_g)\n`;
-          pythonCode += `    _out_atoms = [dict(_a) for _a in ${inAtoms}]\n`;
+          pythonCode += `    # Nucleic paths reorder atoms for the merged .gro, so carry forward _carry_atoms (same order as the .gro, original atom names) — a positional copy from ${inAtoms} would scramble molecules for a chained NVT/NPT.\n`;
+          pythonCode += `    _out_atoms = _carry_atoms if ('_carry_atoms' in dir() and _carry_atoms is not None) else [dict(_a) for _a in ${inAtoms}]\n`;
           pythonCode += `    for _i in range(min(len(_out_atoms), len(_rel_atoms))):\n`;
           pythonCode += `        _out_atoms[_i]['x'] = _rel_atoms[_i].get('x', _out_atoms[_i].get('x'))\n`;
           pythonCode += `        _out_atoms[_i]['y'] = _rel_atoms[_i].get('y', _out_atoms[_i].get('y'))\n`;
