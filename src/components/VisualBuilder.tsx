@@ -2768,6 +2768,9 @@ export default function VisualBuilder() {
             <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("box")} title="Box Settings">
               <Box className="w-4 h-4 text-slate-500" /> Box
             </Button>
+            <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("chemistry")} title="Chemistry (Substitute/Fuse/AddH)">
+              <FlaskConical className="w-4 h-4 text-slate-500" /> Chem
+            </Button>
             <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("transform")} title="Spatial Ops (Translate/Rotate/Scale/Bend)">
               <Move3D className="w-4 h-4 text-slate-500" /> Spatial
             </Button>
@@ -2874,9 +2877,6 @@ export default function VisualBuilder() {
                 </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("coordFrame")} title="Transform (coordinate conversions, rotate box, cell vectors)">
                   <Move3D className="w-4 h-4 text-slate-500" /> Transform
-                </Button>
-                <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("chemistry")} title="Chemistry (Substitute/Fuse/AddH)">
-                  <FlaskConical className="w-4 h-4 text-slate-500" /> Chem
                 </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("analysis")} title="Analysis (RDF/CN/Closest/Occupancy/BVS/Stats)">
                   <BarChart3 className="w-4 h-4 text-slate-500" /> Analysis
