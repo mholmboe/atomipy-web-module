@@ -44,9 +44,15 @@ type EditNodeData = {
   cutOffset?: number;
   cutLevelAuto?: boolean;
   cutLevel?: number;
-  // Cut shape: Miller planes (default), sphere (nanoparticle), or cylinder (nanowire)
-  cutShape?: "planes" | "sphere" | "cylinder";
+  // Cut shape: Miller planes (default), sphere (nanoparticle), cylinder (nanowire),
+  // or platelet (auto-build a hexagonal particle terminated by edge Miller planes)
+  cutShape?: "planes" | "sphere" | "cylinder" | "platelet";
   cutRadius?: number;
+  // Platelet (hexagonal mineral particle) options; edges reuse the cutPlanes (h,k,l)
+  plateletRadius?: number;
+  plateletMirror?: boolean;        // add the opposite -(h,k,l) face for each edge
+  plateletVacuum?: number;         // pad the box to the particle + this margin (finite particle)
+  plateletReplicateAuto?: boolean; // auto-tile the cell to span the particle
   cutShapeSide?: "inside" | "outside";
   cutAxis?: "x" | "y" | "z";
   cutLength?: number;            // optional axial cap for the cylinder (Å)
@@ -101,7 +107,7 @@ export function EditNode({ id, data }: NodeComponentProps<EditNodeData>) {
             <option value="resname">Assign Resname</option>
             <option value="reorder">Reorder Atoms</option>
             <option value="center">Center Coordinates</option>
-            <option value="millerCut">Cut (plane / sphere / cylinder)</option>
+            <option value="millerCut">Cut (planes / platelet / sphere / cylinder)</option>
             <option value="slab">Make surface slab</option>
           </select>
         </div>
@@ -273,13 +279,13 @@ export function EditNode({ id, data }: NodeComponentProps<EditNodeData>) {
           <div className="space-y-2">
             {/* Shape selector: Miller planes (convex region) / sphere / cylinder */}
             <div className="flex rounded-md overflow-hidden border border-border text-[10px] font-semibold">
-              {(["planes", "sphere", "cylinder"] as const).map((s) => (
+              {(["planes", "platelet", "sphere", "cylinder"] as const).map((s) => (
                 <button key={s} type="button"
                   className={`nodrag flex-1 py-1 transition-colors ${
                     (data.cutShape ?? "planes") === s ? "bg-amber-500/20 text-amber-700" : "bg-background text-muted-foreground hover:bg-muted/50"
                   }`}
                   onClick={() => set("cutShape", s)} onPointerDown={(e) => e.stopPropagation()}>
-                  {s === "planes" ? "Planes" : s === "sphere" ? "Sphere" : "Cylinder"}
+                  {s === "planes" ? "Planes" : s === "platelet" ? "Platelet" : s === "sphere" ? "Sphere" : "Cylinder"}
                 </button>
               ))}
             </div>
@@ -402,6 +408,66 @@ export function EditNode({ id, data }: NodeComponentProps<EditNodeData>) {
             <p className="text-[10px] text-muted-foreground/60 leading-normal">
               Keeps only atoms satisfying ALL planes (intersection). Needs a unit cell.
               Several planes carve a convex region — e.g. 6 side planes 60° apart → a hexagonal column. Preview planes in the Viewer node first.
+            </p>
+            </>)}
+
+            {/* Platelet: auto-build a hexagonal particle terminated by edge Miller planes */}
+            {data.cutShape === "platelet" && (<>
+            <label className="nodrag flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={data.cutFourIndex ?? false}
+                onChange={(e) => set("cutFourIndex", e.target.checked)} onPointerDown={(e) => e.stopPropagation()} />
+              4-index (hkil) — hexagonal
+            </label>
+            <p className="text-[10px] text-muted-foreground">Edge faces (each placed <code>radius</code> Å from the centre). 3 directions + mirror → a hexagon.</p>
+            {cutPlanes.map((pl, i) => (
+              <div key={i} className="flex items-center gap-1">
+                <span className="text-xs font-semibold text-muted-foreground">{(data.cutFourIndex ?? false) ? "(hkil)" : "(hkl)"}</span>
+                <input type="number" title="h" className={inputCls} value={pl.h}
+                  onChange={(e) => updateCutPlane(i, { h: parseInt(e.target.value) || 0 })} onPointerDown={(e) => e.stopPropagation()} />
+                <input type="number" title="k" className={inputCls} value={pl.k}
+                  onChange={(e) => updateCutPlane(i, { k: parseInt(e.target.value) || 0 })} onPointerDown={(e) => e.stopPropagation()} />
+                {(data.cutFourIndex ?? false) && (
+                  <input type="number" title="i = −(h+k) (auto)" className={`${inputCls} opacity-60 cursor-not-allowed`} value={-(pl.h + pl.k)} readOnly tabIndex={-1} />
+                )}
+                <input type="number" title="l" className={inputCls} value={pl.l}
+                  onChange={(e) => updateCutPlane(i, { l: parseInt(e.target.value) || 0 })} onPointerDown={(e) => e.stopPropagation()} />
+                {cutPlanes.length > 1 && (
+                  <button type="button" title="Remove edge" onClick={() => removeCutPlane(i)}
+                    className="nodrag px-1 text-muted-foreground hover:text-destructive">✕</button>
+                )}
+              </div>
+            ))}
+            <button type="button" onClick={addCutPlane}
+              className="nodrag text-[11px] px-2 py-0.5 rounded border border-border bg-muted hover:bg-amber-500/15 text-amber-700">
+              + add edge face
+            </button>
+            <div className="flex items-center gap-2 pt-1">
+              <label className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap" title="Distance from the particle centre to every face (Å)">radius Å
+                <input type="number" step={1} min={0} className={inputCls} value={data.plateletRadius ?? 25}
+                  onChange={(e) => set("plateletRadius", parseFloat(e.target.value) || 0)} onPointerDown={(e) => e.stopPropagation()} />
+              </label>
+              <label className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap" title="Vacuum padding around the finite particle (Å); 0 keeps the tiled box">vacuum Å
+                <input type="number" step={1} min={0} className={inputCls} value={data.plateletVacuum ?? 15}
+                  onChange={(e) => set("plateletVacuum", parseFloat(e.target.value) || 0)} onPointerDown={(e) => e.stopPropagation()} />
+              </label>
+            </div>
+            <label className="nodrag flex items-center gap-2 text-[10px] text-muted-foreground">
+              <input type="checkbox" checked={data.plateletMirror ?? true}
+                onChange={(e) => set("plateletMirror", e.target.checked)} onPointerDown={(e) => e.stopPropagation()} />
+              Mirror each edge (add the opposite face)
+            </label>
+            <label className="nodrag flex items-center gap-2 text-[10px] text-muted-foreground">
+              <input type="checkbox" checked={data.plateletReplicateAuto ?? true}
+                onChange={(e) => set("plateletReplicateAuto", e.target.checked)} onPointerDown={(e) => e.stopPropagation()} />
+              Auto-tile the cell to span the particle
+            </label>
+            <label className="nodrag flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={data.cutWholeMolecules ?? true}
+                onChange={(e) => set("cutWholeMolecules", e.target.checked)} onPointerDown={(e) => e.stopPropagation()} />
+              Keep whole molecules (clean edges)
+            </label>
+            <p className="text-[10px] text-muted-foreground/60 leading-normal">
+              Builds a finite hexagonal mineral platelet terminated by the edge planes (real clay-particle shape). Add (0 0 1) as an edge to also cap the basal thickness. Needs a unit cell.
             </p>
             </>)}
           </div>

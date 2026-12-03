@@ -992,4 +992,24 @@ describe('graphExecution — organic lazy parametrization', () => {
     // carry-forward prefers _carry_atoms over a positional copy of the pre-EM list
     expect(code).toContain("_out_atoms = _carry_atoms if ('_carry_atoms' in dir() and _carry_atoms is not None) else");
   });
+
+  // ---- Edit node: platelet (auto hexagonal mineral particle by Miller edge planes) ----
+  it('Edit node platelet shape emits ap.build_platelet with edges/radius/mirror', () => {
+    const nodes: Node[] = [
+      { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'preset', value: 'pyrophyllite.pdb' } },
+      { id: 'cut', type: 'edit', position: { x: 200, y: 0 }, data: {
+        mode: 'millerCut', cutShape: 'platelet',
+        cutPlanes: [ { h: 0, k: 1, l: 0 }, { h: 1, k: 1, l: 0 }, { h: 1, k: -1, l: 0 } ],
+        plateletRadius: 25, plateletMirror: true, plateletVacuum: 15, plateletReplicateAuto: true, cutWholeMolecules: true,
+      } },
+    ];
+    const code = generatePythonCode(nodes, [{ id: 'e', source: 's', target: 'cut', targetHandle: 'in' }], 'minimal');
+    expect(code).toContain("ap.build_platelet(");
+    expect(code).toContain("[(0, 1, 0), (1, 1, 0), (1, -1, 0)]");
+    expect(code).toContain("radius=25");
+    expect(code).toContain("mirror=True");
+    expect(code).toContain("whole_molecules=True");
+    expect(code).toContain("replicate='auto'");
+    expect(code).toContain("vacuum=15");
+  });
 });

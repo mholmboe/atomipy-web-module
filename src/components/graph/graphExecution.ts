@@ -1756,6 +1756,26 @@ export function generatePythonCode(
         } else if (editMode === "millerCut") {
           const cutWhole = getBoolean(data, "cutWholeMolecules", false) ? "True" : "False";
           const cutShape = getString(data, "cutShape", "planes");
+          if (cutShape === "platelet") {
+            // Auto-build a finite hexagonal mineral platelet terminated by the edge
+            // Miller planes (each placed `radius` Å from the centre; mirror → N-gon).
+            type RawEdge = { h?: number; k?: number; l?: number };
+            const rawE = (data as { cutPlanes?: RawEdge[] }).cutPlanes;
+            const edgeDefs: RawEdge[] = Array.isArray(rawE) && rawE.length > 0
+              ? rawE
+              : [{ h: getNumber(data, "cutH", 1), k: getNumber(data, "cutK", 1), l: getNumber(data, "cutL", 0) }];
+            const edgesPy = edgeDefs
+              .map((p) => `(${Math.round(Number(p.h)) || 0}, ${Math.round(Number(p.k)) || 0}, ${Math.round(Number(p.l)) || 0})`)
+              .join(", ");
+            const pRadius = getNumber(data, "plateletRadius", 25);
+            const pMirror = getBoolean(data, "plateletMirror", true) ? "True" : "False";
+            const pVacuum = getNumber(data, "plateletVacuum", 15);
+            const pRep = getBoolean(data, "plateletReplicateAuto", true) ? "'auto'" : "None";
+            const pWhole = getBoolean(data, "cutWholeMolecules", true) ? "True" : "False";
+            pythonCode += `${blockOutAtoms}, ${blockOutBox} = ap.build_platelet(${inAtoms}, ${inBox}, [${edgesPy}], radius=${pRadius}, mirror=${pMirror}, whole_molecules=${pWhole}, replicate=${pRep}, vacuum=${pVacuum})\n`;
+            stateVars.set(id, { atoms: blockOutAtoms, box: blockOutBox });
+            break;
+          }
           if (cutShape === "sphere" || cutShape === "cylinder") {
             const radius = getNumber(data, "cutRadius", 10);
             const side = getString(data, "cutShapeSide", "inside") === "outside" ? "outside" : "inside";
