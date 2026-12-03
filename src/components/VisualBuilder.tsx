@@ -697,7 +697,7 @@ const NODE_PURPOSE_DOCS: Record<string, string> = {
   grid: "Generates a grid of atoms in a defined region.",
   analysis: "Runs analysis operations like RDF/CN/BVS/closest/occupancy/stats.",
   atomProps: "Applies element/charge/mass annotations and optional COM reporting.",
-  coordFrame: "Transform node for coordinate-frame conversions and cell-vector reporting tools.",
+  coordFrame: "Transform node: coordinate-frame conversions (cart/frac, triclinic/ortho), a rigid rotate-the-whole-system-and-box operation, and cell-vector reporting.",
   trajectory: "Imports or writes trajectory frames.",
   transform: "Spatial Ops node for translate/rotate/scale/bend transformations.",
   pbc: "Applies periodic-boundary operations (wrap/unwrap/condense).",
@@ -2872,7 +2872,7 @@ export default function VisualBuilder() {
                 <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("atomProps")} title="Atom Properties (Element/Charge/Mass/COM)">
                   <Atom className="w-4 h-4 text-slate-500" /> Props
                 </Button>
-                <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("coordFrame")} title="Transform (Coordinate Frame Tools)">
+                <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("coordFrame")} title="Transform (coordinate conversions, rotate box, cell vectors)">
                   <Move3D className="w-4 h-4 text-slate-500" /> Transform
                 </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("chemistry")} title="Chemistry (Substitute/Fuse/AddH)">

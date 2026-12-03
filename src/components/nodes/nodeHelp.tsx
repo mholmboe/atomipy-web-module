@@ -301,12 +301,13 @@ export const NODE_HELP: Record<string, NodeHelp> = {
   },
 
   coordFrame: {
-    title: "Coordinate Frame",
+    title: "Transform",
     summary:
-      "Converts between coordinate representations — Cartesian ↔ fractional and triclinic ↔ orthogonal — or reports the cell's lattice vectors. A representation/analysis node; the structure passes through.",
+      "Converts between coordinate representations — Cartesian ↔ fractional and triclinic ↔ orthogonal — rigidly rotates the whole system (atoms + box) about the box centre, or reports the cell's lattice vectors. A representation/geometry node; the structure passes through.",
     features: [
       "Cartesian → Fractional and Fractional → Cartesian, using the box.",
       "Triclinic → Orthogonal and Orthogonal → Triclinic (optional box update on triclinic → orthogonal).",
+      "Rotate Box (whole system) — rigidly rotates every atom about the box centre by X/Y/Z degrees; cell lengths/angles are preserved so the box stays valid and the contents reorient within it.",
       "Get Cell Vectors — writes the a / b / c lattice vectors to a JSON file.",
     ],
     theory: [
@@ -320,18 +321,21 @@ export const NODE_HELP: Record<string, NodeHelp> = {
     quirks: [
       "Fractional → Cartesian needs fractional coordinates present — run Cartesian → Fractional first.",
       "Conversions update coordinates in place; the box passes through unchanged (except the optional box update on Triclinic → Orthogonal).",
+      "Rotate Box is a RIGID reorientation about the box centre (not about the molecular centre of mass — that's the Spatial Ops node's Rotate). It reorients the whole system; cell lengths/angles are rotation-invariant so the Box_dim is kept, keeping it GROMACS-valid. Best for finite systems or reorienting a slab before boxing/solvation — for a fully periodic cell a wrap (PBC node) may be wanted afterwards.",
       "Get Cell Vectors only writes a report file; it doesn't change the structure.",
     ],
     before: [
       "Import Structure — provides the atoms.",
-      "Box — a defined cell is required for every conversion.",
+      "Box — a defined cell is required for every conversion / rotation.",
     ],
     after: [
-      "Export — save the converted coordinates.",
+      "Export — save the converted / rotated coordinates.",
       "Analysis — work in the chosen representation.",
+      "PBC — wrap atoms back into the cell after a Rotate Box, if needed.",
     ],
     tips: [
       "Use Get Cell Vectors to read off the a / b / c vectors of a triclinic cell.",
+      "To rotate only a molecule about its own centre of mass (not the whole box), use the Spatial Ops node's Rotate instead.",
     ],
   },
 

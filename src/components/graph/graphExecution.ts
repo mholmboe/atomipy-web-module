@@ -2924,6 +2924,26 @@ export function generatePythonCode(
           pythonCode += `ap.triclinic_to_orthogonal(${blockOutAtoms}, Box=${inBox}, add_to_atoms=True)\n`;
         } else if (cfMode === "ortho_to_triclinic") {
           pythonCode += `ap.orthogonal_to_triclinic([[a['x'], a['y'], a['z']] for a in ${blockOutAtoms}], ap.Box_dim2Cell(${inBox}), atoms=${blockOutAtoms}, add_to_atoms=True)\n`;
+        } else if (cfMode === "rotate_box") {
+          // Rotate the WHOLE system (all atoms) rigidly about the box centre by X/Y/Z
+          // degrees. Cell lengths/angles are rotation-invariant, so the Box_dim is kept
+          // as-is (the box stays a valid GROMACS cell and the contents reorient in it).
+          const rbx = getNumber(data, "rbx", 0);
+          const rby = getNumber(data, "rby", 0);
+          const rbz = getNumber(data, "rbz", 0);
+          pythonCode += `import numpy as _np\n`;
+          pythonCode += `_rb = [_np.radians(${rbx}), _np.radians(${rby}), _np.radians(${rbz})]\n`;
+          pythonCode += `_Rx = _np.array([[1,0,0],[0,_np.cos(_rb[0]),-_np.sin(_rb[0])],[0,_np.sin(_rb[0]),_np.cos(_rb[0])]])\n`;
+          pythonCode += `_Ry = _np.array([[_np.cos(_rb[1]),0,_np.sin(_rb[1])],[0,1,0],[-_np.sin(_rb[1]),0,_np.cos(_rb[1])]])\n`;
+          pythonCode += `_Rz = _np.array([[_np.cos(_rb[2]),-_np.sin(_rb[2]),0],[_np.sin(_rb[2]),_np.cos(_rb[2]),0],[0,0,1]])\n`;
+          pythonCode += `_Rbox = _Rz @ _Ry @ _Rx  # z-y-x order, matching ap.rotate\n`;
+          pythonCode += `_Vbox = ap.get_cell_vectors(ap.Box_dim2Cell(${inBox}))  # rows a,b,c (canonical: a along x)\n`;
+          pythonCode += `_cbox = 0.5 * _np.asarray(_Vbox, dtype=float).sum(axis=0)  # box centre (origin at 0)\n`;
+          pythonCode += `for _a in ${blockOutAtoms}:\n`;
+          pythonCode += `    _p = _np.array([_a['x'], _a['y'], _a['z']], dtype=float)\n`;
+          pythonCode += `    _q = _Rbox @ (_p - _cbox) + _cbox\n`;
+          pythonCode += `    _a['x'], _a['y'], _a['z'] = float(_q[0]), float(_q[1]), float(_q[2])\n`;
+          pythonCode += `print("[transform] rotated the whole system by (%.1f, %.1f, %.1f) deg about the box centre; cell shape preserved." % (${rbx}, ${rby}, ${rbz}))\n`;
         } else if (cfMode === "cell_vectors") {
           const vectorsFile = pyEscape(getString(data, "vectorsFile", "cell_vectors.json"));
           pythonCode += `_cell = ap.Box_dim2Cell(${inBox})\n`;

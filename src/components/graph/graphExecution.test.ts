@@ -928,4 +928,20 @@ describe('graphExecution — organic lazy parametrization', () => {
     expect(code).toContain("if _nuc_mixed:");
     expect(code).toContain("mineral_ff='clayff'");
   });
+
+  // ---- Transform node: Rotate Box (rigidly rotate the whole system) ----
+  it('Transform node "rotate_box" rotates every atom about the box centre', () => {
+    const nodes: Node[] = [
+      { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'preset', value: 'pyrophyllite.pdb' } },
+      { id: 'cf', type: 'coordFrame', position: { x: 100, y: 0 }, data: { mode: 'rotate_box', rbx: 90, rby: 0, rbz: 45 } },
+    ];
+    const code = generatePythonCode(nodes, [{ id: 'e', source: 's', target: 'cf', targetHandle: 'in' }], 'minimal');
+    // rotation matrix built from the three angles (z-y-x order, matching ap.rotate)
+    expect(code).toContain("_rb = [_np.radians(90), _np.radians(0), _np.radians(45)]");
+    expect(code).toContain("_Rbox = _Rz @ _Ry @ _Rx");
+    // rotates about the box centre derived from the cell vectors, not the molecular COM
+    expect(code).toContain("ap.get_cell_vectors(ap.Box_dim2Cell(");
+    expect(code).toContain("_cbox = 0.5 * _np.asarray(_Vbox, dtype=float).sum(axis=0)");
+    expect(code).toContain("_q = _Rbox @ (_p - _cbox) + _cbox");
+  });
 });
