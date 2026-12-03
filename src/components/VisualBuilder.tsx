@@ -2762,9 +2762,6 @@ export default function VisualBuilder() {
             <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("structure")} title="Import Structure">
               <FileInput className="w-4 h-4 text-slate-500" /> Import
             </Button>
-            <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("nucleic")} title="Build DNA / RNA helix">
-              <Dna className="w-4 h-4 text-slate-500" /> DNA/RNA
-            </Button>
             <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("replicate")} title="Replicate">
               <Grid3x3 className="w-4 h-4 text-slate-500" /> Rep
             </Button>
@@ -2860,6 +2857,9 @@ export default function VisualBuilder() {
           {showMoreOptions && (
             <>
               <div className="flex items-center gap-1 bg-muted p-1 rounded-lg flex-wrap w-full min-w-0">
+                <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("nucleic")} title="Build DNA / RNA helix">
+                  <Dna className="w-4 h-4 text-slate-500" /> DNA/RNA
+                </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={() => addNode("merge")} title="Merge with overlap removal">
                   <GitMerge className="w-4 h-4 text-slate-500" /> Merge
                 </Button>
