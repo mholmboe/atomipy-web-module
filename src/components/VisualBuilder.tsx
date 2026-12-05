@@ -2977,8 +2977,8 @@ export default function VisualBuilder() {
                 <Button className="gap-1" variant="ghost" size="sm" onClick={handleSaveAsTemplate} title="Save current workflow as template">
                   <Save className="w-4 h-4" /> Save Tpl
                 </Button>
-                <Button className="gap-1" variant="ghost" size="sm" onClick={handleExportCurrentWorkflow} title="Download workflow JSON file">
-                  <Download className="w-4 h-4" /> Download
+                <Button className="gap-1" variant="ghost" size="sm" onClick={handleExportCurrentWorkflow} title="Download the workflow GRAPH as a .json file (the node layout — NOT simulation results; use 'Download Results' after a run for topologies/trajectory/structures)">
+                  <Download className="w-4 h-4" /> Export JSON
                 </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={handleImportWorkflowClick} title="Upload workflow JSON file">
                   <Upload className="w-4 h-4" /> Upload
@@ -3125,8 +3125,14 @@ export default function VisualBuilder() {
                   className="flex items-center justify-center gap-2 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-md hover:bg-primary/90 transition-all hover:shadow-lg active:scale-[0.98]"
                 >
                   <Download className="w-4 h-4" />
-                  Download Results
+                  Download Results (.zip)
                 </a>
+                <p className="mt-1.5 text-[10px] leading-snug text-muted-foreground">
+                  Contains <strong>all</strong> files the run produced — the generated script + workflow.json, and for a
+                  simulation the topology (.top/.itp), coordinates (.gro), the GROMACS trajectory (.xtc/.trr) and final
+                  structure (.pdb), plus logs and the staged min.ff. An Export node is optional — it only adds a
+                  specifically-named, formatted structure/topology to this same bundle.
+                </p>
               </div>
             )}
 
