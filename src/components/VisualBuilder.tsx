@@ -2929,6 +2929,7 @@ export default function VisualBuilder() {
           {showMoreOptions && (
             <>
               <div className="flex items-center gap-1 bg-muted p-1 rounded-lg w-full min-w-0 overflow-x-auto">
+                <span className="text-xs font-semibold text-muted-foreground px-1 shrink-0">Workflow:</span>
                 <select
                   className="nodrag min-w-[270px] text-xs bg-background border border-border rounded-md px-2 py-1.5 h-8"
                   value={selectedWorkflowKey}
@@ -2975,10 +2976,10 @@ export default function VisualBuilder() {
                   <Save className="w-4 h-4" /> Save
                 </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={handleSaveAsTemplate} title="Save current workflow as template">
-                  <Save className="w-4 h-4" /> Save Tpl
+                  <Save className="w-4 h-4" /> Save template
                 </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={handleExportCurrentWorkflow} title="Download the workflow GRAPH as a .json file (the node layout — NOT simulation results; use 'Download Results' after a run for topologies/trajectory/structures)">
-                  <Download className="w-4 h-4" /> Export JSON
+                  <Download className="w-4 h-4" /> Download
                 </Button>
                 <Button className="gap-1" variant="ghost" size="sm" onClick={handleImportWorkflowClick} title="Upload workflow JSON file">
                   <Upload className="w-4 h-4" /> Upload

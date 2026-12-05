@@ -539,8 +539,10 @@ async def build_stream(request: BuildRequest):
             token = str(uuid.uuid4())
             zip_path = os.path.join(CACHE_DIR, f"result_{token}.zip")
 
-            import shutil
-            shutil.copy(script_path, os.path.join(work_dir, "run_openmm.py"))
+            # NOTE: the exact runtime script is already bundled as build_script.py
+            # (plus _full / _strict_minimal / notebook variants). We deliberately do
+            # NOT emit a run_openmm.py copy: it was a redundant, engine-misnamed
+            # duplicate (GROMACS runs never use OpenMM).
 
             summary = {
                 "success": success,
