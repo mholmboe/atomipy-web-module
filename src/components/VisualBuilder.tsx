@@ -14,6 +14,11 @@ import {
   applyEdgeChanges,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import {
+  fetchUploadContentBase64,
+  reuploadAsset,
+  type WorkflowAsset,
+} from "@/lib/uploads";
 import { Button } from "@/components/ui/button";
 import {
   Play,
@@ -268,6 +273,46 @@ const parseSavedWorkflow = (value: unknown): SavedWorkflow | null => {
     typeof value.updatedAt === "string" && value.updatedAt.trim() ? value.updatedAt : new Date().toISOString();
   if (!id || !name) return null;
   return { id, name, updatedAt, nodes: graph.nodes, edges: graph.edges };
+};
+
+// --- Self-contained workflows: collect/remap embedded input files ----------
+// Every uploaded input (mineral/organic/DNA structure, trajectory, topology)
+// is referenced by a stored "uploads/<session>/<file>" path somewhere in a
+// node's data. These helpers are generic over field names and node types so a
+// single mechanism embeds and restores any number and any kind of them.
+const UPLOAD_PATH_RE = /^uploads\//;
+
+const collectUploadPaths = (nodes: Array<{ data?: unknown }>): string[] => {
+  const paths = new Set<string>();
+  for (const node of nodes) {
+    const data = node?.data;
+    if (data && typeof data === "object") {
+      for (const v of Object.values(data as Record<string, unknown>)) {
+        if (typeof v === "string" && UPLOAD_PATH_RE.test(v)) paths.add(v);
+      }
+    }
+  }
+  return [...paths];
+};
+
+// Replace any node.data string value that exactly matches a key in `remap`
+// with its new value (used on import to point re-uploaded assets at their
+// fresh server paths/filenames). Returns new node objects; inputs untouched.
+const remapNodeAssets = <T extends { data?: unknown }>(nodes: T[], remap: Map<string, string>): T[] => {
+  if (remap.size === 0) return nodes;
+  return nodes.map((node) => {
+    const data = node?.data;
+    if (!data || typeof data !== "object") return node;
+    const next: Record<string, unknown> = { ...(data as Record<string, unknown>) };
+    let changed = false;
+    for (const [k, v] of Object.entries(next)) {
+      if (typeof v === "string" && remap.has(v)) {
+        next[k] = remap.get(v)!;
+        changed = true;
+      }
+    }
+    return changed ? { ...node, data: next } : node;
+  });
 };
 
 const parseWorkflowImport = (value: unknown): { name: string; graph: WorkflowGraph } | null => {
@@ -2191,20 +2236,39 @@ export default function VisualBuilder() {
     }
   }, [setNodes, setEdges]);
 
-  const handleExportCurrentWorkflow = useCallback(() => {
+  const handleExportCurrentWorkflow = useCallback(async () => {
     const defaultName = `workflow_${makeTimestampSuffix()}`;
     const rawName = window.prompt("Export workflow filename:", defaultName);
     if (rawName === null) return;
     const exportName = rawName.trim() || defaultName;
 
+    const exportNodes = deepClone(nodes).map(stripVolatileNodeData);
+
+    // Make the workflow self-contained: embed every uploaded input file it
+    // references (any number, any kind — mineral/organic/DNA structures,
+    // trajectories, topologies) so a single .json round-trips the inputs.
+    // DNA/RNA built from a sequence carries no file; its sequence already
+    // travels inside the node data.
+    const assets: Record<string, WorkflowAsset> = {};
+    const uploadPaths = collectUploadPaths(exportNodes);
+    let missing = 0;
+    if (uploadPaths.length) {
+      const fetched = await Promise.all(uploadPaths.map((p) => fetchUploadContentBase64(p)));
+      uploadPaths.forEach((p, i) => {
+        if (fetched[i]) assets[p] = fetched[i]!;
+        else missing += 1;
+      });
+    }
+
     const payload = {
       kind: "atomipy-workflow",
-      schemaVersion: 1,
+      schemaVersion: 2,
       app: "atomipy-web-module",
       exportedAt: new Date().toISOString(),
       name: exportName,
-      nodes: deepClone(nodes).map(stripVolatileNodeData),
+      nodes: exportNodes,
       edges: deepClone(edges),
+      assets,
     };
 
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -2214,7 +2278,17 @@ export default function VisualBuilder() {
     link.download = `${sanitizeFileName(exportName)}.workflow.json`;
     link.click();
     window.URL.revokeObjectURL(url);
-    toast.success(`Workflow exported: ${link.download}`);
+    const nEmbedded = Object.keys(assets).length;
+    toast.success(
+      `Workflow exported: ${link.download}` +
+        (nEmbedded ? ` (+${nEmbedded} input file${nEmbedded > 1 ? "s" : ""} embedded)` : ""),
+    );
+    if (missing) {
+      toast.warning(
+        `${missing} uploaded file${missing > 1 ? "s" : ""} could not be embedded (no longer on the server). ` +
+          `Re-upload ${missing > 1 ? "them" : "it"} and export again for a fully self-contained workflow.`,
+      );
+    }
   }, [edges, nodes]);
 
   const handleImportWorkflowClick = useCallback(() => {
@@ -2235,8 +2309,46 @@ export default function VisualBuilder() {
           return;
         }
 
-        applyWorkflowGraph(imported.graph);
-        toast.success(`Workflow imported: ${imported.name}`);
+        // Self-contained workflows (schemaVersion >= 2) embed their uploaded
+        // input files under `assets` (keyed by the original stored path). Re-
+        // materialise each one on the server and rewrite the graph to point at
+        // the fresh paths, so a single .json restores the custom structures.
+        const rawAssets =
+          (isRecord(parsed) && isRecord(parsed.assets) && parsed.assets) ||
+          (isRecord(parsed) && isRecord(parsed.workflow) && isRecord(parsed.workflow.assets) && parsed.workflow.assets) ||
+          null;
+        let graph = imported.graph;
+        let restored = 0;
+        let failed = 0;
+        if (rawAssets) {
+          const remap = new Map<string, string>();
+          const entries = Object.entries(rawAssets as Record<string, unknown>);
+          for (const [oldPath, asset] of entries) {
+            if (!isRecord(asset) || typeof asset.data !== "string") continue;
+            try {
+              const res = await reuploadAsset({
+                originalName: typeof asset.originalName === "string" ? asset.originalName : (oldPath.split("/").pop() || "upload"),
+                data: asset.data,
+              });
+              if (res.path) remap.set(oldPath, res.path);
+              const oldBase = oldPath.split("/").pop();
+              if (oldBase && res.filename) remap.set(oldBase, res.filename);
+              restored += 1;
+            } catch {
+              failed += 1;
+            }
+          }
+          graph = { ...graph, nodes: remapNodeAssets(graph.nodes, remap) };
+        }
+
+        applyWorkflowGraph(graph);
+        toast.success(
+          `Workflow imported: ${imported.name}` +
+            (restored ? ` (+${restored} input file${restored > 1 ? "s" : ""} restored)` : ""),
+        );
+        if (failed) {
+          toast.warning(`${failed} embedded input file${failed > 1 ? "s" : ""} could not be restored to the server.`);
+        }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Unknown error";
         toast.error(`Failed to import workflow: ${message}`);

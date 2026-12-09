@@ -86,3 +86,53 @@ export const uploadTrajectoryFile = async (file: File): Promise<StructureUploadR
   }
   return postUpload(file);
 };
+
+// --- Self-contained workflows: embed/restore uploaded input files ---------
+// Uploaded structures/trajectories live server-side (ephemeral) and are only
+// referenced by their stored "uploads/<session>/<file>" path in the graph.
+// To make an exported workflow .json self-contained we fetch each referenced
+// file's bytes (base64) on export and re-upload them on import.
+
+// Base64 helpers that round-trip arbitrary bytes (works for binary xtc/trr/dcd).
+const bytesToBase64 = (bytes: Uint8Array): string => {
+  let binary = "";
+  const chunk = 0x8000; // avoid call-stack limits on large files
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+};
+
+const base64ToBytes = (b64: string): Uint8Array => {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+};
+
+export type WorkflowAsset = { originalName: string; data: string };
+
+// Fetch the bytes of an uploaded file by its stored path; null if unavailable
+// (e.g. the server pruned it since upload). base64-encoded on success.
+export const fetchUploadContentBase64 = async (
+  storedPath: string,
+): Promise<WorkflowAsset | null> => {
+  try {
+    const response = await fetch(`/api/upload-content/${storedPath}`);
+    if (!response.ok) return null;
+    const buf = new Uint8Array(await response.arrayBuffer());
+    return { originalName: storedPath.split("/").pop() || "upload", data: bytesToBase64(buf) };
+  } catch {
+    return null;
+  }
+};
+
+// Re-upload an embedded asset to the server, returning its fresh stored path
+// and server filename (both differ from the originals — a new uuid is minted).
+export const reuploadAsset = async (
+  asset: WorkflowAsset,
+): Promise<StructureUploadResult> => {
+  const bytes = base64ToBytes(asset.data);
+  const file = new File([bytes], asset.originalName, { type: "application/octet-stream" });
+  return postUpload(file);
+};

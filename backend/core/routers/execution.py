@@ -602,6 +602,22 @@ async def result_file(token: str, filename: str):
                     headers={"Content-Disposition": f'inline; filename="{name}"'})
 
 
+@router.get("/upload-content/{rest:path}")
+async def upload_content(rest: str):
+    """Return the bytes of a previously uploaded file, addressed by the exact
+    stored path (``uploads/<session>/<file>``). Used by the frontend to embed
+    input structures into a self-contained exported workflow .json. Confined to
+    UPLOADS_DIR via _safe_join (no traversal / absolute paths)."""
+    sub = rest[len("uploads/"):] if rest.startswith("uploads/") else rest
+    if not sub:
+        raise HTTPException(status_code=400, detail="Missing upload path")
+    file_path = _safe_join(UPLOADS_DIR, sub)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Upload not found")
+    return FileResponse(file_path, filename=os.path.basename(file_path),
+                        media_type="application/octet-stream")
+
+
 @router.post("/stop-build/{build_id}")
 async def stop_build(build_id: str):
     """Abort a running build by killing the sandboxed subprocess and its whole
