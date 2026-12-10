@@ -2964,25 +2964,19 @@ export function generatePythonCode(
         } else if (cfMode === "ortho_to_triclinic") {
           pythonCode += `ap.orthogonal_to_triclinic([[a['x'], a['y'], a['z']] for a in ${blockOutAtoms}], ap.Box_dim2Cell(${inBox}), atoms=${blockOutAtoms}, add_to_atoms=True)\n`;
         } else if (cfMode === "rotate_box") {
-          // Rotate the WHOLE system (all atoms) rigidly about the box centre by X/Y/Z
-          // degrees. Cell lengths/angles are rotation-invariant, so the Box_dim is kept
-          // as-is (the box stays a valid GROMACS cell and the contents reorient in it).
+          // Rotate the WHOLE system — atoms AND the box — by X/Y/Z degrees, and
+          // UPDATE the box dimensions to the reoriented cell (ap.rotate_system):
+          // a 90/180 deg turn permutes the relevant lengths exactly; a general
+          // angle gives the axis-aligned box enclosing the rotated cell. Use it
+          // to reorient a system so its box can be matched against another box
+          // (e.g. a mineral surface) with its own orientation. The atoms are
+          // shifted so the new box starts at the origin. (Contrast Spatial Ops /
+          // Rotate, which spins only the contents about their COM, box fixed.)
           const rbx = getNumber(data, "rbx", 0);
           const rby = getNumber(data, "rby", 0);
           const rbz = getNumber(data, "rbz", 0);
-          pythonCode += `import numpy as _np\n`;
-          pythonCode += `_rb = [_np.radians(${rbx}), _np.radians(${rby}), _np.radians(${rbz})]\n`;
-          pythonCode += `_Rx = _np.array([[1,0,0],[0,_np.cos(_rb[0]),-_np.sin(_rb[0])],[0,_np.sin(_rb[0]),_np.cos(_rb[0])]])\n`;
-          pythonCode += `_Ry = _np.array([[_np.cos(_rb[1]),0,_np.sin(_rb[1])],[0,1,0],[-_np.sin(_rb[1]),0,_np.cos(_rb[1])]])\n`;
-          pythonCode += `_Rz = _np.array([[_np.cos(_rb[2]),-_np.sin(_rb[2]),0],[_np.sin(_rb[2]),_np.cos(_rb[2]),0],[0,0,1]])\n`;
-          pythonCode += `_Rbox = _Rz @ _Ry @ _Rx  # z-y-x order, matching ap.rotate\n`;
-          pythonCode += `_Vbox = ap.get_cell_vectors(ap.Box_dim2Cell(${inBox}))  # rows a,b,c (canonical: a along x)\n`;
-          pythonCode += `_cbox = 0.5 * _np.asarray(_Vbox, dtype=float).sum(axis=0)  # box centre (origin at 0)\n`;
-          pythonCode += `for _a in ${blockOutAtoms}:\n`;
-          pythonCode += `    _p = _np.array([_a['x'], _a['y'], _a['z']], dtype=float)\n`;
-          pythonCode += `    _q = _Rbox @ (_p - _cbox) + _cbox\n`;
-          pythonCode += `    _a['x'], _a['y'], _a['z'] = float(_q[0]), float(_q[1]), float(_q[2])\n`;
-          pythonCode += `print("[transform] rotated the whole system by (%.1f, %.1f, %.1f) deg about the box centre; cell shape preserved." % (${rbx}, ${rby}, ${rbz}))\n`;
+          pythonCode += `${blockOutAtoms}, ${blockOutBox} = ap.rotate_system(${inAtoms}, ${inBox}, [${rbx}, ${rby}, ${rbz}])\n`;
+          pythonCode += `print("[transform] rotated the whole system (atoms + box) by (%.1f, %.1f, %.1f) deg; new box = %s." % (${rbx}, ${rby}, ${rbz}, [round(float(_v),2) for _v in ${blockOutBox}[:3]]))\n`;
         } else if (cfMode === "cell_vectors") {
           const vectorsFile = pyEscape(getString(data, "vectorsFile", "cell_vectors.json"));
           pythonCode += `_cell = ap.Box_dim2Cell(${inBox})\n`;
@@ -2990,7 +2984,11 @@ export function generatePythonCode(
           pythonCode += `with open('${vectorsFile}', 'w') as _vf:\n`;
           pythonCode += `    json.dump({'a': [float(v) for v in vectors_data[0]], 'b': [float(v) for v in vectors_data[1]], 'c': [float(v) for v in vectors_data[2]]}, _vf)\n`;
         }
-        pythonCode += `${blockOutBox} = ${inBox}\n`;
+        // rotate_box sets blockOutBox itself (the reoriented cell); every other
+        // mode leaves the box unchanged.
+        if (cfMode !== "rotate_box") {
+          pythonCode += `${blockOutBox} = ${inBox}\n`;
+        }
         pythonCode += carryTopo(blockOutAtoms, inAtoms);
         stateVars.set(id, { atoms: blockOutAtoms, box: blockOutBox });
         break;
