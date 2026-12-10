@@ -118,6 +118,7 @@ type ViewerNodeData = {
   computeBonds?: boolean;
   hidePeriodicBonds?: boolean;   // JSmol: drop cross-cell (wrap-around) bonds
   showUnitCell?: boolean;
+  showAxes?: boolean;            // XYZ orientation indicator (X red, Y green, Z blue)
   // Miller-plane overlay — one or more planes
   showMiller?: boolean;
   millerFourIndex?: boolean;   // hexagonal Miller-Bravais (h k i l) input
@@ -232,6 +233,33 @@ function addNglUnitcellBox(stage: any, NGL: any, pdb: string, hexColor: string, 
   } catch { return null; }
 }
 
+// Draw an XYZ orientation indicator at the origin: three arrows, X red, Y green,
+// Z blue (standard convention). `len` is the arrow length in Å. Mirrors the
+// unitcell-box helper (NGL.Shape + buffer representation).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function addNglAxes(stage: any, NGL: any, len: number) {
+  if (!NGL?.Shape) return null;
+  try {
+    const shape = new NGL.Shape("xyz-axes");
+    const r = Math.max(0.08, len * 0.03);     // shaft radius scales with length
+    const O = [0, 0, 0];
+    shape.addArrow(O, [len, 0, 0], [1, 0.15, 0.15], r);   // X red
+    shape.addArrow(O, [0, len, 0], [0.15, 0.8, 0.15], r); // Y green
+    shape.addArrow(O, [0, 0, len], [0.2, 0.4, 1], r);     // Z blue
+    const sc = stage.addComponentFromObject(shape);
+    sc.addRepresentation("buffer");
+    return sc;
+  } catch { return null; }
+}
+
+// Axis length for the orientation indicator: a quarter of the largest cell edge
+// (so it scales with the system), falling back to 10 Å when there's no CRYST1.
+function axesLength(pdb: string): number {
+  const cell = parseCryst1(pdb);
+  if (cell) return 0.25 * Math.max(cell.a, cell.b, cell.c);
+  return 10;
+}
+
 // Extract the unique residue names (PDB cols 18-20) and atom-type names (PDB atom name,
 // cols 13-16) present in a PDB string — used to build the show/hide selection menus.
 function parsePdbSelectors(pdb: string): { resnames: string[]; atomNames: string[] } {
@@ -295,6 +323,7 @@ export function ViewerNode({ id, data, selected }: NodeComponentProps<ViewerNode
   const viewStyle = data.viewStyle ?? "both";
   const showOutline = data.showOutline ?? true;
   const showUnitCell = data.showUnitCell ?? true;
+  const showAxes = data.showAxes ?? false;
   const showMiller = data.showMiller ?? false;
   const millerFourIndex = data.millerFourIndex ?? false;
   // Normalize to a list of planes; migrate legacy single-plane fields if present.
@@ -625,6 +654,17 @@ export function ViewerNode({ id, data, selected }: NodeComponentProps<ViewerNode
         });
       }
 
+      // XYZ orientation indicator (X red, Y green, Z blue) at the origin.
+      if (showAxes && viewer.addArrow) {
+        const _al = axesLength(pdb);
+        const _ar = Math.max(0.1, _al * 0.03);
+        try {
+          viewer.addArrow({ start: { x: 0, y: 0, z: 0 }, end: { x: _al, y: 0, z: 0 }, radius: _ar, color: "red" });
+          viewer.addArrow({ start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: _al, z: 0 }, radius: _ar, color: "green" });
+          viewer.addArrow({ start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: _al }, radius: _ar, color: "blue" });
+        } catch { /* older 3Dmol without addArrow — skip */ }
+      }
+
       // Miller-plane overlay(s) (translucent custom mesh, one per plane)
       if (showMiller && viewer.addCustom) {
         const cell = parseCryst1(pdb);
@@ -798,6 +838,10 @@ export function ViewerNode({ id, data, selected }: NodeComponentProps<ViewerNode
           addNglUnitcellBox(stage, window.NGL, pdb, "#6366f1", 0.05);
         }
 
+        if (showAxes) {
+          addNglAxes(stage, window.NGL, axesLength(pdb));
+        }
+
         // Atom labels (element or charge), matching the 3Dmol/JSmol Labels option.
         if (showAtomLabels) {
           try {
@@ -852,7 +896,7 @@ export function ViewerNode({ id, data, selected }: NodeComponentProps<ViewerNode
       .catch(() => { /* parse failed — leave the stage empty */ });
 
     return () => { cancelled = true; };
-  }, [renderer, pdb, viewStyle, showHydrogens, showUnitCell, isMulti, stickRadius, sphereScale, showAtomLabels, labelIsCharge, chargeValues, selectionSig, fitNgl, applyDefaultViewNgl]);
+  }, [renderer, pdb, viewStyle, showHydrogens, showUnitCell, showAxes, isMulti, stickRadius, sphereScale, showAtomLabels, labelIsCharge, chargeValues, selectionSig, fitNgl, applyDefaultViewNgl]);
 
   // Stream the FULL trajectory file straight from the result bundle into NGL — NGL parses
   // frames itself (holding only coordinates), so it shows EVERY frame without the inline
@@ -1026,6 +1070,15 @@ export function ViewerNode({ id, data, selected }: NodeComponentProps<ViewerNode
       lines.push("unitcell off");
     }
 
+    // XYZ orientation indicator (Jmol built-in axes; coloured X red/Y green/Z blue).
+    if (showAxes) {
+      lines.push("set axes molecular");
+      lines.push("color axes [xff2626] [x26cc26] [x3366ff]");
+      lines.push("axes on");
+    } else {
+      lines.push("axes off");
+    }
+
     // Miller-plane overlay(s)
     lines.push("draw miller* delete");
     if (showMiller) {
@@ -1078,7 +1131,7 @@ export function ViewerNode({ id, data, selected }: NodeComponentProps<ViewerNode
     }
 
     return lines.join("; ");
-  }, [background, computeBonds, hidePeriodicBonds, viewStyle, showHydrogens, showUnitCell, showAtomLabels, labelIsCharge, spin, projection, depthCue, isMulti, showMiller, millerSig]);
+  }, [background, computeBonds, hidePeriodicBonds, viewStyle, showHydrogens, showUnitCell, showAxes, showAtomLabels, labelIsCharge, spin, projection, depthCue, isMulti, showMiller, millerSig]);
 
   useEffect(() => {
     if (renderer !== "jsmol") return;
@@ -1353,6 +1406,13 @@ export function ViewerNode({ id, data, selected }: NodeComponentProps<ViewerNode
                     onCheckedChange={(checked) => setViewerOption({ showUnitCell: Boolean(checked) })}
                   >
                     Unit Cell
+                  </DropdownMenuCheckboxItem>
+                  <DropdownMenuCheckboxItem
+                    className={compactItemClass}
+                    checked={showAxes}
+                    onCheckedChange={(checked) => setViewerOption({ showAxes: Boolean(checked) })}
+                  >
+                    Axes (XYZ)
                   </DropdownMenuCheckboxItem>
                   <DropdownMenuCheckboxItem
                     className={compactItemClass}
