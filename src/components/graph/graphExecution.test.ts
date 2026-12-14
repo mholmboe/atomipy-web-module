@@ -583,6 +583,27 @@ describe('graphExecution — review-fix regressions', () => {
     expect(code).toContain('preferred_orientation=(0, 0, 1)');
   });
 
+  it('ions node with neutralize computes the count from the net charge', () => {
+    const nodes: Node[] = [struct,
+      { id: 'i', type: 'ions', position: { x: 100, y: 0 }, data: {
+        method: 'random', ionType: 'Ca', count: 7, neutralize: true } }];
+    const code = generatePythonCode(nodes, [edgeTo('i')], 'minimal');
+    expect(code).toMatch(/(_n_ions_\d+), _ = ap\.neutralizing_ions\(list\(\w+\), 'Ca'\)/);
+    const n = code.match(/(_n_ions_\d+), _ = ap\.neutralizing_ions/)![1];
+    // the computed count feeds both placement paths; the stale manual count is ignored
+    expect(code).toContain(`'Ca', 'Ca', ${n}, min_distance=`);
+    expect(code).toContain(`num_ions=${n},`);
+    expect(code).not.toContain('num_ions=7');
+  });
+
+  it('ions node without neutralize keeps the explicit count', () => {
+    const nodes: Node[] = [struct,
+      { id: 'i', type: 'ions', position: { x: 100, y: 0 }, data: { method: 'random', ionType: 'Na', count: 7 } }];
+    const code = generatePythonCode(nodes, [edgeTo('i')], 'minimal');
+    expect(code).not.toContain('neutralizing_ions');
+    expect(code).toContain('num_ions=7,');
+  });
+
   it('xrd node defaults the supercell to (1, 1, 1) and passes a custom replication', () => {
     const def = generatePythonCode(
       [struct, { id: 'x', type: 'xrd', position: { x: 100, y: 0 }, data: {} }], [edgeTo('x')], 'minimal');
@@ -930,19 +951,17 @@ describe('graphExecution — organic lazy parametrization', () => {
   });
 
   // ---- Transform node: Rotate Box (rigidly rotate the whole system) ----
-  it('Transform node "rotate_box" rotates every atom about the box centre', () => {
+  it('Transform node "rotate_box" rotates the whole system, atoms and box, via ap.rotate_system', () => {
     const nodes: Node[] = [
       { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'preset', value: 'pyrophyllite.pdb' } },
       { id: 'cf', type: 'coordFrame', position: { x: 100, y: 0 }, data: { mode: 'rotate_box', rbx: 90, rby: 0, rbz: 45 } },
     ];
     const code = generatePythonCode(nodes, [{ id: 'e', source: 's', target: 'cf', targetHandle: 'in' }], 'minimal');
-    // rotation matrix built from the three angles (z-y-x order, matching ap.rotate)
-    expect(code).toContain("_rb = [_np.radians(90), _np.radians(0), _np.radians(45)]");
-    expect(code).toContain("_Rbox = _Rz @ _Ry @ _Rx");
-    // rotates about the box centre derived from the cell vectors, not the molecular COM
-    expect(code).toContain("ap.get_cell_vectors(ap.Box_dim2Cell(");
-    expect(code).toContain("_cbox = 0.5 * _np.asarray(_Vbox, dtype=float).sum(axis=0)");
-    expect(code).toContain("_q = _Rbox @ (_p - _cbox) + _cbox");
+    // atoms AND the box come back from rotate_system (the box is reoriented, not copied)
+    const m = code.match(/(\w+), (\w+) = ap\.rotate_system\((\w+), (\w+), \[90, 0, 45\]\)/);
+    expect(m).not.toBeNull();
+    const [, , outBox, , inBox] = m!;
+    expect(code).not.toContain(`${outBox} = ${inBox}\n`);
   });
 
   // ---- Order-agnostic ions: replace solvent (genion-style) when the box is already solvated ----

@@ -135,7 +135,7 @@ export const NODE_HELP: Record<string, NodeHelp> = {
     ],
     quirks: [
       "Self-parametrized: the DNA/RNA branch needs NO Forcefield node — it always uses OL24. (A Forcefield node belongs only on a mineral/organic branch you merge in.)",
-      "DNA/RNA + mineral: merge this helix with a MINFF/CLAYFF-parametrized mineral and Export/Simulate (GROMACS) writes ONE merged .top (OL24 nucleic + mineral). Add Solvent + Ions to solvate; size the Ions to neutralize the whole system (DNA plus any charged mineral). Validated for MINFF (dry + solvated, EM→NVT→NPT); CLAYFF is selectable but less tested, charged minerals unproven.",
+      "DNA/RNA + mineral: merge this helix with a MINFF/CLAYFF-parametrized mineral and Export/Simulate (GROMACS) writes ONE merged .top (OL24 nucleic + mineral). Add Solvent + Ions to solvate; tick Neutralize on the Ions node to cancel the whole system's charge (DNA plus any charged mineral). Validated for MINFF (dry + solvated, EM→NVT→NPT); CLAYFF is selectable but less tested, charged minerals unproven.",
       "Geometry and box are yours for a mixed system: make the box large enough for the cutoff, leave solvent/vacuum above the slab, keep the slab off the z boundary, and place the helix a few Å above the surface — a box too small for the cutoff fails at grompp.",
       "GROMACS engine only — the OpenMM path is MINFF/CLAYFF-only and can't use OL24 or periodic molecules; Simulate guards this with a switch-to-GROMACS message.",
       "RNA form is only offered when Type = RNA; switching RNA→DNA resets it to Auto.",
@@ -661,15 +661,17 @@ export const NODE_HELP: Record<string, NodeHelp> = {
   ions: {
     title: "Ions",
     summary:
-      "Adds counter-ions or salt. Random mode places an exact count with a minimum-distance check; Grid mode seeds ions to a target concentration. Also selects the ion parameter set used downstream.",
+      "Adds counter-ions or salt. Random mode places an exact count, or with Neutralize just enough ions to cancel the system's net charge, with a minimum-distance check; Grid mode seeds ions to a target concentration. Also selects the ion parameter set used downstream.",
     features: [
       "Ion types: Na⁺, K⁺, Li⁺, Ca²⁺, Mg²⁺, Cl⁻.",
       "Random: explicit count + min distance (default 3.0 Å), placement random/surface/bulk, optional axis bias.",
+      "Neutralize (Random mode): the count is computed at run time from the incoming system's net charge.",
       "Grid: target concentration in mol/L.",
       "Ion parameter sets: HFE (LM), IOD (LM, default), Crystal-Metric (LM), JC (Joung-Cheatham).",
     ],
     theory: [
-      "Grid mode converts a molar concentration to a count over the box volume. Charge neutralization adds counter-ions until the net charge is zero. Random placement rejects ions within the minimum distance of the (wrapped) solute or another ion.",
+      "Grid mode converts a molar concentration to a count over the box volume. Random placement rejects ions within the minimum distance of the (wrapped) solute or another ion.",
+      "Neutralize works out the net charge per residue: charges already assigned (e.g. by a Forcefield node placed before Ions) are used as they are; otherwise minerals are summed from formal oxidation states (equal to the MINFF/CLAYFF layer charge, e.g. −1 per Mg-for-Al substitution), DNA/RNA takes its exact OL24 charge (−1 per phosphate, −2 for a 5′-phosphate), water is neutral and existing ions count with their formal charge.",
     ],
     equations: [
       { label: "Count from concentration", expr: "N = round(c·N_A·V)   (c in mol/L, V in L)" },
@@ -679,6 +681,8 @@ export const NODE_HELP: Record<string, NodeHelp> = {
       "The ion parameter set chosen here is used unless a Forcefield node overrides it.",
       "Random mode wraps the solute first so ions aren't placed on a periodic image.",
       "Direction bias applies only when both a direction and a value are set.",
+      "Neutralize stops with an error if the ion has the same sign as the system (use a cation such as Na⁺ for a clay or DNA, Cl⁻ for a positive system) or if the charge is not a whole multiple of the ion's charge (e.g. Ca²⁺ for −3).",
+      "Neutralize counts organic molecules without assigned charges as neutral and prints a warning; for a charged organic, parametrize it (Organic / Forcefield node) before the Ions node.",
     ],
     before: [
       "Import Structure, Box / geometry.",
@@ -688,7 +692,8 @@ export const NODE_HELP: Record<string, NodeHelp> = {
       "Forcefield → Simulate → Export.",
     ],
     tips: [
-      "For a charged mineral surface, add counter-ions to neutralize before any NVT/NPT run.",
+      "For a charged mineral surface or DNA, tick Neutralize so the counter-ion count follows the system's charge, then run NVT/NPT.",
+      "For salt on top of neutralization, chain further Ions nodes after the neutralizing one with equal Na⁺ and Cl⁻ counts (one node per ion type).",
       "Use surface or bulk placement to study adsorption vs. bulk-solution ions.",
     ],
   },

@@ -10,6 +10,8 @@ type IonsNodeData = {
   ionSet?: "HFE_LM" | "IOD_LM" | "CM_LM" | "JC";
   // Ionize mode specific
   count?: number;
+  // Random mode: compute the count that brings the net charge to zero
+  neutralize?: boolean;
   minDistance?: number;
   placement?: "random" | "surface" | "bulk";
   direction?: "x" | "y" | "z" | "";
@@ -29,7 +31,7 @@ export function IonsNode({ id, data }: NodeComponentProps<IonsNodeData>) {
   const { updateNodeData } = useReactFlow();
   const [showMore, setShowMore] = useState(false);
 
-  const handleChange = (field: keyof IonsNodeData, value: string | number) => {
+  const handleChange = (field: keyof IonsNodeData, value: string | number | boolean) => {
     updateNodeData(id, { ...data, [field]: value });
   };
 
@@ -43,6 +45,7 @@ export function IonsNode({ id, data }: NodeComponentProps<IonsNodeData>) {
   };
 
   const method = data.method || "random";
+  const neutralize = method === "random" && !!data.neutralize;
   const placement = data.placement || "random";
   const direction = data.direction || "";
 
@@ -97,13 +100,21 @@ export function IonsNode({ id, data }: NodeComponentProps<IonsNodeData>) {
           {method === "random" ? (
             <div>
               <label className="text-xs font-semibold text-muted-foreground block mb-1">Count</label>
-              <input 
-                type="number" min="0"
-                className="nodrag w-full text-xs bg-muted border border-border rounded-md px-1 py-1"
-                value={data.count || 0}
-                onChange={(e) => handleChange("count", parseInt(e.target.value) || 0)}
-                onPointerDown={(e) => e.stopPropagation()}
-              />
+              {neutralize ? (
+                <input
+                  type="text" readOnly value="auto"
+                  title="Computed at run time from the system's net charge"
+                  className="nodrag w-full text-xs bg-muted/50 border border-border rounded-md px-1 py-1 text-muted-foreground italic"
+                />
+              ) : (
+                <input
+                  type="number" min="0"
+                  className="nodrag w-full text-xs bg-muted border border-border rounded-md px-1 py-1"
+                  value={data.count || 0}
+                  onChange={(e) => handleChange("count", parseInt(e.target.value) || 0)}
+                  onPointerDown={(e) => e.stopPropagation()}
+                />
+              )}
             </div>
           ) : (
             <div>
@@ -118,6 +129,30 @@ export function IonsNode({ id, data }: NodeComponentProps<IonsNodeData>) {
             </div>
           )}
         </div>
+
+        {method === "random" && (
+          <div>
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id={`${id}-neutralize`}
+                className="nodrag"
+                checked={neutralize}
+                onChange={(e) => handleChange("neutralize", e.target.checked)}
+                onPointerDown={(e) => e.stopPropagation()}
+              />
+              <label htmlFor={`${id}-neutralize`} className="text-xs font-semibold text-muted-foreground">
+                Neutralize (count from net charge)
+              </label>
+            </div>
+            {neutralize && (
+              <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
+                Adds just enough of the chosen ion to bring the system to zero charge. Pick a cation for a
+                negative system (clay, DNA) and Cl- for a positive one.
+              </p>
+            )}
+          </div>
+        )}
 
         <div>
           <label className="text-xs font-semibold text-muted-foreground block mb-1">Ion parameters</label>

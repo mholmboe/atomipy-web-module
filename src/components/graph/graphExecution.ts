@@ -1542,7 +1542,13 @@ export function generatePythonCode(
           pythonCode += `${ionsVar}, _ = ap.create_grid('${ion}', ${density}, ${limitsExpr})\n`;
           pythonCode += `${blockOutAtoms} = ap.update(${inAtoms}, ${ionsVar})\n`;
         } else {
-          const count = getNumber(data, "count", 0);
+          const neutralize = getBoolean(data, "neutralize", false);
+          // Neutralize: the count is computed at run time from the incoming system's net
+          // charge (assigned charges where present, else formal/OL24 estimates).
+          const count = neutralize ? `_n_ions_${index}` : String(getNumber(data, "count", 0));
+          if (neutralize) {
+            pythonCode += `${count}, _ = ap.neutralizing_ions(list(${inAtoms}), '${ion}')\n`;
+          }
           const dist = getNumber(data, "minDistance", 3.0);
           const placement = pyEscape(getString(data, "placement", "random"));
           const direction = getString(data, "direction", "").toLowerCase();
