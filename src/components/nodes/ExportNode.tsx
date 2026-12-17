@@ -7,7 +7,7 @@ import type { NodeComponentProps } from "./types";
 type ExportNodeData = {
   outputName?: string;
   structureFormat?: "xyz" | "gro" | "pdb" | "cif" | "pqr" | "poscar" | "sdf";
-  topologyFormat?: "none" | "itp" | "lmp" | "psf";
+  topologyFormat?: "none" | "itp" | "atom" | "lmp" | "psf";
   angleTerms?: "none" | "0" | "250" | "500" | "1500";
   writeConect?: boolean;
   writeElement?: boolean;
@@ -77,6 +77,7 @@ export function ExportNode({ id, data }: NodeComponentProps<ExportNodeData>) {
           >
             <option value="none">None</option>
             <option value="itp">GROMACS topology (.top + .itp)</option>
+            <option value="atom">GROMACS, atom toolbox workflow (job1.sh + gmx_&lt;ff&gt;/)</option>
             <option value="lmp">LAMMPS data (.data) — inorganic</option>
             <option value="psf">NAMD/OpenMM topology (.psf) — inorganic</option>
           </select>
@@ -84,6 +85,18 @@ export function ExportNode({ id, data }: NodeComponentProps<ExportNodeData>) {
             GROMACS writes the full system (mineral + ions + water + organics). LAMMPS/NAMD write the inorganic MINFF/CLAYFF system (mineral + ions + water); organics are excluded.
           </div>
         </div>
+
+        {topologyFormat === "atom" && (
+            <div className="text-[10px] text-muted-foreground bg-muted/50 p-1.5 rounded-md mt-1 border border-border">
+              Writes the MATLAB atom toolbox's run layout: <span className="font-mono">job1.sh</span> and
+              <span className="font-mono"> run_0…run_4</span> scripts, plus <span className="font-mono">gmx_minff/</span> (or
+              <span className="font-mono"> gmx_clayff/</span>) with <span className="font-mono">topol.top</span>,
+              <span className="font-mono"> preem.gro</span>, <span className="font-mono">index.ndx</span>, one .itp per layer
+              (MMT_1, MMT_2, …) and <span className="font-mono">min.ff</span>. The force field, water and ion set are
+              variables in job1.sh, not #defines in topol.top. Mineral + water + ions only. Run with
+              <span className="font-mono"> bash job1.sh</span>.
+            </div>
+        )}
 
         {topologyFormat === "psf" && (
             <div className="text-[10px] text-muted-foreground bg-muted/50 p-1.5 rounded-md mt-1 border border-border">
@@ -109,7 +122,7 @@ export function ExportNode({ id, data }: NodeComponentProps<ExportNodeData>) {
           </div>
         )}
 
-        {topologyFormat !== "none" && (
+        {topologyFormat !== "none" && topologyFormat !== "atom" && (
           <label className="nodrag flex items-start gap-2 text-xs text-muted-foreground mt-2">
             <input
               type="checkbox"

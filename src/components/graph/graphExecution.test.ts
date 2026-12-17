@@ -163,6 +163,30 @@ describe('graphExecution Python Generator', () => {
     expect(code).toContain("ap.write_dummy_system_top(");
   });
 
+  it('export can write the atom-toolbox GROMACS workflow', () => {
+    const graph = (ff: string, extra: Record<string, unknown> = {}) => {
+      const nodes: Node[] = [
+        { id: 's', type: 'structure', position: { x: 0, y: 0 }, data: { source: 'library', librarySource: 'crystal', value: 'oxides/MnO.cif' } },
+        { id: 'ff', type: 'forcefield', position: { x: 100, y: 0 }, data: { forcefield: ff, ...extra } },
+        { id: 'exp', type: 'export', position: { x: 200, y: 0 },
+          data: { outputName: 'sys', topologyFormat: 'atom', splitMoleculetypes: true } },
+      ];
+      const edges: Edge[] = [
+        { id: 'e1', source: 's', target: 'ff', targetHandle: 'in' },
+        { id: 'e2', source: 'ff', target: 'exp', targetHandle: 'in' },
+      ];
+      return generatePythonCode(nodes, edges, 'minimal');
+    };
+    const code = graph('minff');
+    expect(code).toContain("ap.write_atom_workflow(");
+    expect(code).toContain("mineral_ff='minff', minff_variant='MINFF_k500'");
+    expect(code).not.toContain("ap.write_merged_top(");
+    // the workflow writes one moleculetype per layer itself; no MIN1/MIN2 renaming first
+    expect(code).not.toContain("ap.split_slabs_by_molid(");
+    const clay = graph('clayff');
+    expect(clay).toContain("mineral_ff='clayff', minff_variant='CLAYFF_EXT'");
+  });
+
   it('box node fit-to-molecule mode emits ap.fit_box with padding', () => {
     const nodes: Node[] = [
       { id: 'org', type: 'organic', position: { x: 0, y: 0 }, data: { smiles: 'CCO', forcefield: 'gaff-2.11' } },

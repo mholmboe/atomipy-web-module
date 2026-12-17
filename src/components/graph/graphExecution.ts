@@ -4058,7 +4058,8 @@ export function generatePythonCode(
         // residue (by molid) to <resname><k>, which the topology writer then emits as
         // separate moleculetypes (e.g. MIN1/MIN2/MIN3 for three stacked layers). Mutates in
         // place so the coordinate file's residue names match; guarded against per-atom molids.
-        if (getBoolean(data, "splitMoleculetypes", false)) {
+        // (The atom-workflow export always writes one moleculetype per layer itself.)
+        if (getBoolean(data, "splitMoleculetypes", false) && topFmt !== "atom") {
           pythonCode += `ap.split_slabs_by_molid(${inAtoms})\n`;
         }
 
@@ -4083,7 +4084,7 @@ export function generatePythonCode(
         }
 
         // --- Topology file ---
-        if (topFmt === "itp" || topFmt === "lmp" || topFmt === "psf") {
+        if (topFmt === "itp" || topFmt === "atom" || topFmt === "lmp" || topFmt === "psf") {
           pythonCode += `from atomipy.classify import classify_atom as _classify\n`;
         }
 
@@ -4193,6 +4194,13 @@ export function generatePythonCode(
           pythonCode += `        _inorg = [a for a in list(${inAtoms}) if _classify(a) != 'organic']\n`;
           pythonCode += `        if _inorg:\n`;
           pythonCode += `            ap.write_itp(_inorg, ${inBox}, '${outName}.itp', explicit_angles=${exportExplicit}, KANGLE=${exportKangle}, max_angle=${exportMaxAngle})\n`;
+        } else if (topFmt === "atom") {
+          // The MATLAB atom toolbox's GROMACS layout: job1.sh + run_0..run_4 next to
+          // gmx_<ff>/{topol.top, preem.gro, index.ndx, MMT_<ff>_<k>.itp, min.ff}. The
+          // FF/water/ion selection lives in job1.sh (-D flags on the mdp define line),
+          // never as #defines in topol.top. Mineral + water + monatomic ions only.
+          pythonCode += `_aw = ap.write_atom_workflow(list(${inAtoms}), ${inBox}, '.', mineral_ff='${mineralFF === "clayff" ? "clayff" : "minff"}', minff_variant='${exportFfVariant}', water_model='${waterLower}', ion_model='${ionCombine}', angle_ka=${exportAngleKaPy}, system_name='${outName}')\n`;
+          pythonCode += `print("Export: atom-toolbox GROMACS workflow written (job1.sh + %s/); run it with: bash job1.sh" % _aw['moldir'].split('/')[-1])\n`;
         } else if (topFmt === "lmp") {
           // LAMMPS .data: inorganic-only (mineral + ions + water).
           pythonCode += `_inorg = [a for a in list(${inAtoms}) if _classify(a) != 'organic']\n`;
