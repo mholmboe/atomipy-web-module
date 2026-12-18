@@ -107,6 +107,11 @@ and Organic tabs). Set it to give a component a meaningful name — `PYRO`, `KAO
 - **Counts:** replicated copies (e.g. `organic_1 180`) are set on the **Replicate** node;
   an *exact* water count is set on the **Solvent** node → *More options → Max Molecules →
   Fixed count*.
+- **The grompp "atoms are not bound by a potential" note is expected.** For a mineral
+  topology GROMACS reports the metals and bridging oxygens, because that check counts
+  only two-atom interactions and the O-M-O and M-O-H angles holding them are
+  three-atom. It is a note, not a warning, and needs no `-maxwarn`. See the
+  [MINFF README](https://github.com/mholmboe/minff#the-grompp-note-about-atoms-not-bound-by-a-potential).
 
 ---
 
